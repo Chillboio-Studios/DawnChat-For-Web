@@ -152,7 +152,7 @@ export function ServerContextMenu(props: { server: Server }) {
    * Determine whether we can access settings
    */
   const permissionServerSettings = () =>
-    props.server.owner?.self ||
+    props.server.hasOwnerPrivileges ||
     props.server.havePermission("AssignRoles") ||
     props.server.havePermission("BanMembers") ||
     props.server.havePermission("KickMembers") ||
@@ -205,7 +205,6 @@ export function ServerContextMenu(props: { server: Server }) {
         }
       >
         <ContextMenuSubMenu
-          onClick={() => state.notifications.setServerMute(props.server, {})}
           buttonContent={<Trans>Mute Server</Trans>}
           symbol={MdDoNotDisturbOn}
         >
@@ -224,11 +223,11 @@ export function ServerContextMenu(props: { server: Server }) {
             {([timeMin, i18n]) => (
               <ContextMenuButton
                 onClick={() =>
-                  state.notifications.setServerMute(props.server, {
-                    until: timeMin
-                      ? +dayjs().add(timeMin, "minutes")
-                      : undefined,
-                  })
+                  timeMin
+                    ? state.notifications.setServerMute(props.server, {
+                        until: +dayjs().add(timeMin, "minutes"),
+                      })
+                    : state.notifications.setServer(props.server, "none")
                 }
                 _titleCase={false}
               >

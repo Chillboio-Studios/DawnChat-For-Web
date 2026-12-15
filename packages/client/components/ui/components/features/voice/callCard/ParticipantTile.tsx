@@ -34,7 +34,7 @@ export function ParticipantTile() {
   const device = useDevice();
   const participant = useEnsureParticipant();
   const track = useTrackRefContext();
-  const user = useUser(participant.identity);
+  const user = useUser(participant().identity);
 
   let videoRef: HTMLVideoElement | undefined;
 
@@ -44,33 +44,30 @@ export function ParticipantTile() {
   }>({ height: 0, width: 0 });
   const [zoomed, setZoomed] = createSignal(false);
 
-  const isMuted = useIsMuted({
-    participant,
-    source: Track.Source.Microphone,
+  const getTrackRef = (source: Track.Source) => () => ({
+    participant: participant(),
+    source,
   });
 
-  const isScreenShareAudioMuted = useIsMuted({
-    participant,
-    source: Track.Source.ScreenShareAudio,
-  });
+  const isMuted = useIsMuted(getTrackRef(Track.Source.Microphone));
 
-  const isRemoteScreenShareMuted = useIsMuted({
-    participant,
-    source: Track.Source.ScreenShare,
-  });
+  const isScreenShareAudioMuted = useIsMuted(
+    getTrackRef(Track.Source.ScreenShareAudio),
+  );
+
+  const isRemoteScreenShareMuted = useIsMuted(
+    getTrackRef(Track.Source.ScreenShare),
+  );
 
   const isScreenShareAudioUserMuted = () =>
     !user().user!.self && state.voice.getScreenShareMuted(user().user!.id)
       ? "by-user"
       : isScreenShareAudioMuted() || false;
 
-  const isVideoMuted = useIsMuted({
-    participant,
-    source: Track.Source.Camera,
-  });
+  const isVideoMuted = useIsMuted(getTrackRef(Track.Source.Camera));
 
   onMount(() => {
-    const publication = track.publication;
+    const publication = track().publication;
     if (
       publication instanceof RemoteTrackPublication &&
       !publication.isSubscribed
@@ -80,8 +77,8 @@ export function ParticipantTile() {
   });
 
   const isVideo = () => !isVideoMuted();
-  const isScreenShare = () => track.source === Track.Source.ScreenShare;
-  const isFocused = () => voice.isFocus(track);
+  const isScreenShare = () => track().source === Track.Source.ScreenShare;
+  const isFocused = () => voice.isFocus(track());
   const isZoomedMobileDesktopShare = () =>
     isScreenShare() &&
     isFocused() &&
@@ -113,7 +110,7 @@ export function ParticipantTile() {
           ) {
             return;
           }
-          voice.toggleFocus(track);
+          voice.toggleFocus(track());
         }}
         use:floating={{
           // TODO: Conflicts with focusing, maybe only show if clicking name itself
@@ -171,7 +168,7 @@ export function ParticipantTile() {
                 height: "100%",
                 overflow: "hidden",
               }}
-              trackRef={track as TrackReference}
+              trackRef={track() as TrackReference}
               ref={videoRef}
               on:resize={() => {
                 setVideoDims({
@@ -201,7 +198,7 @@ export function ParticipantTile() {
                 </Show>
               ) : (
                 <VoiceStatefulUserIcons
-                  userId={participant.identity}
+                  userId={participant().identity}
                   muted={isMuted()}
                   camera={isVideo()}
                 />
@@ -224,8 +221,9 @@ export const tile = cva({
     maxWidth: "calc(var(--vc-h) * 16 / 9)",
     cursor: "pointer",
 
-    color: "var(--md-sys-color-on-surface)",
-    background: "#0002",
+    color: "var(--md-sys-color-on-secondary-container)",
+    background:
+      "color-mix(in srgb, var(--md-sys-color-secondary-container), black 10%)",
 
     overflow: "hidden",
     outlineWidth: "3px",

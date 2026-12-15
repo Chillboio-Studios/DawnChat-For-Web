@@ -42,12 +42,7 @@ export function InstanceContext(props: { children?: JSXElement }) {
       const hStr = `'${host || DefaultHost}'`;
       e = t`Couldn't fetch DawnChat configuration from ${hStr}.`;
     }
-    snackbar.show({
-      message: t`Oops, something went wrong! ${e}`,
-      placement: "bottom",
-      closeable: true,
-      autoCloseDelay: 30000,
-    });
+    snackbar.showError(e);
     if (appLoadedOnce) nav(-1);
   }
 
@@ -55,7 +50,10 @@ export function InstanceContext(props: { children?: JSXElement }) {
     //Redirect default instance
     //TODO This redirects ALL instance paths to default until multi-instance is ready
     // Replace with `if (host === DefaultHost)` when ready
-    if (host) return nav(Instance.relPath(), { replace: true });
+    if (host)
+      return nav(Instance.relPath() + location.search + location.hash, {
+        replace: true,
+      });
 
     try {
       const appCfg: AppConfig = host

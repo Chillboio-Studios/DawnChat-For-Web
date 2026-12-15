@@ -6,6 +6,7 @@ import { type ActiveModal } from ".";
 import { AddBotModal } from "./modals/AddBot";
 import { AddFriendModal } from "./modals/AddFriend";
 import { AddMembersToGroupModal } from "./modals/AddMembersToGroup";
+import { AvatarRadiusModal } from "./modals/AvatarRadius";
 import { BanMemberModal } from "./modals/BanMember";
 import { BanNonMemberModal } from "./modals/BanNonMember";
 import { ChangelogModal } from "./modals/Changelog";
@@ -51,6 +52,7 @@ import { MFARecoveryModal } from "./modals/MFARecovery";
 import { OnboardingModal } from "./modals/Onboarding";
 import { PinMessageModal } from "./modals/PinMessage";
 import { PolicyChangeModal } from "./modals/PolicyChange";
+import { QuickSwitchModal } from "./modals/QuickSwitch";
 import { RemoveMemberModal } from "./modals/RemoveMember";
 import { RemoveTimeoutModal } from "./modals/RemoveTimeout";
 import { RenameSessionModal } from "./modals/RenameSession";
@@ -63,11 +65,13 @@ import { ServerInfoModal } from "./modals/ServerInfo";
 import { SettingsModal } from "./modals/Settings";
 import { SignOutSessionsModal } from "./modals/SignOutSessions";
 import { SignedOutModal } from "./modals/SignedOut";
+import { SwapUserModal } from "./modals/SwapUser";
 import { TimeoutMemberModal } from "./modals/TimeoutMember";
 import { UserProfileModal } from "./modals/UserProfile";
 import { UserProfileMutualFriendsModal } from "./modals/UserProfileMutualFriends";
 import { UserProfileMutualGroupsModal } from "./modals/UserProfileMutualGroups";
 import { UserProfileRolesModal } from "./modals/UserProfileRoles";
+import { ViewAsRoleModal } from "./modals/ViewAsRole";
 
 /**
  * Render the modal
@@ -202,6 +206,8 @@ export function RenderModal(props: ActiveModal & { onClose: () => void }) {
       return <PinMessageModal {...modalProps} />;
     case "edit_bot_username":
       return <EditBotUsernameModal {...modalProps} />;
+    case "avatar_radius":
+      return <AvatarRadiusModal {...modalProps} />;
     case "screen_share_settings":
       return <ScreenShareSettingsModal {...modalProps} />;
     case "screen_share_picker":
@@ -216,6 +222,12 @@ export function RenderModal(props: ActiveModal & { onClose: () => void }) {
       return <DeleteEmojiModal {...modalProps} />;
     case "crop":
       return <CropModal {...modalProps} />;
+    case "swap_user":
+      return <SwapUserModal {...modalProps} />;
+    case "view_as_role":
+      return <ViewAsRoleModal {...modalProps} />;
+    case "quick_switch":
+      return <QuickSwitchModal {...modalProps} />;
     default:
       console.error(
         "Failed to create modal for",

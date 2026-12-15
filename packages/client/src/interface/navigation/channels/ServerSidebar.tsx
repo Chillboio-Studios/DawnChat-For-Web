@@ -10,15 +10,20 @@ import {
 } from "solid-js";
 
 import { useLingui } from "@lingui/solid/macro";
-import type { Channel, Server, ServerFlags } from "stoat.js";
+import type { Channel, Server } from "stoat.js";
+import { ServerFlags } from "stoat.js";
 import { styled } from "styled-system/jsx";
 
-import { useDevice } from "@revolt/common";
+import { getChannelIcon, useDevice } from "@revolt/common";
 import { KeybindAction, createKeybind } from "@revolt/keybinds";
 import { TextWithEmoji } from "@revolt/markdown";
 import { useModals } from "@revolt/modal";
 import { useNavigate } from "@revolt/routing";
-import { useVoice } from "@revolt/rtc";
+import {
+  isDoubleClickJoinAvailable,
+  shouldJoinOnDoubleClick,
+  useVoice,
+} from "@revolt/rtc";
 import { useState } from "@revolt/state";
 import {
   Column,
@@ -47,6 +52,7 @@ import {
   applyChannelOrdering,
   orderedCategories,
 } from "./ordering";
+import { ViewAsBanner } from "./ViewAsBanner";
 
 interface Props {
   /**
@@ -166,7 +172,8 @@ export const ServerSidebar = (props: Props) => {
     }
   });
 
-  const noOrdering = () => !props.server.havePermission("ManageChannel");
+  const noOrdering = () =>
+    !props.server.havePermission("ManageChannel") || props.server.readOnly;
 
   const [list, setList] = createSignal<HTMLDivElement>();
 
@@ -252,6 +259,7 @@ export const ServerSidebar = (props: Props) => {
           </Header>
         </Match>
       </Switch>
+      <ViewAsBanner server={props.server} />
       <ChannelList>
         <UnreadCallout list={list} />
         <div
@@ -359,16 +367,19 @@ const ServerName = styled("a", {
 /**
  * Server badge
  */
-function ServerBadge(props: { flags: ServerFlags }) {
+function ServerBadge(props: { flags: Record<string, boolean> }) {
   const { t } = useLingui();
 
+  const isOfficial = () => !!props.flags?.[ServerFlags.Official];
+  const isVerified = () => !!props.flags?.[ServerFlags.Verified];
+
   return (
-    <Show when={props.flags}>
+    <Show when={isOfficial() || isVerified()}>
       <Tooltip
-        content={props.flags === 1 ? t`Official Server` : t`Verified`}
+        content={isOfficial() ? t`Official Server` : t`Verified`}
         placement="top"
       >
-        {props.flags === 1 ? (
+        {isOfficial() ? (
           <BiSolidCheckCircle size={12} />
         ) : (
           <BiRegularCheckCircle size={12} />
@@ -521,7 +532,7 @@ function Entry(
   const state = useState();
   const voice = useVoice();
   const { openModal } = useModals();
-  const { isMobile } = useDevice();
+  const { isMobile, hasCoarsePointer } = useDevice();
 
   const canEditChannel = createMemo(() =>
     (["ManageChannel", "ManagePermissions", "ManageWebhooks"] as const).some(
@@ -533,23 +544,41 @@ function Entry(
     props.channel.server?.havePermission("InviteOthers"),
   );
 
+  const muted = createMemo(() => state.notifications.isMuted(props.channel));
+  const unread = createMemo(() => !muted() && props.channel.unread);
+  const mentionCount = createMemo(() =>
+    muted() ? 0 : (props.channel.mentions?.size ?? 0),
+  );
+
   const alertState = createMemo(
-    () =>
-      !props.active &&
-      props.channel.unread &&
-      (props.channel.mentions?.size || true),
+    () => !props.active && unread() && (mentionCount() || true),
   );
 
   const inCall = () => props.channel.id === voice.channel()?.id;
+
+  /**
+   * Join the voice channel on double click, if enabled in voice settings
+   */
+  const joinOnDoubleClick = () => {
+    const shouldJoin = shouldJoinOnDoubleClick({
+      available: isDoubleClickJoinAvailable({ isMobile, hasCoarsePointer }),
+      enabled: state.voice.joinOnDoubleClick,
+      isVoice: props.channel.isVoice,
+      inCall: inCall(),
+      canConnect: props.channel.havePermission("Connect"),
+    });
+
+    if (shouldJoin) voice.connect(props.channel);
+  };
 
   const attentionState = createMemo(() =>
     props.active
       ? "selected"
       : inCall()
         ? "active"
-        : state.notifications.isChannelMuted(props.channel)
+        : muted()
           ? "muted"
-          : props.channel.unread
+          : unread()
             ? "active"
             : "normal",
   );
@@ -559,22 +588,25 @@ function Entry(
       <MenuButton
         href={`/server/${props.channel.serverId}/channel/${props.channel.id}`}
         use:floating={props.menuGenerator(props.channel)}
+        onDblClick={joinOnDoubleClick}
         size="normal"
-        data-unread={props.channel.unread ? "" : undefined}
-        data-mentions={props.channel.mentions?.size || undefined}
+        data-unread={unread() ? "" : undefined}
+        data-mentions={mentionCount() || undefined}
         alert={alertState()}
         attention={attentionState()}
         icon={
           <>
-            <Switch fallback={<Symbol>grid_3x3</Symbol>}>
-              <Match when={props.channel.isVoice}>
-                <Symbol
-                  color={inCall() ? "var(--md-sys-color-primary)" : undefined}
-                >
-                  headset_mic
-                </Symbol>
-              </Match>
-            </Switch>
+            <Symbol
+              color={
+                inCall()
+                  ? props.active
+                    ? "var(--md-sys-color-on-primary-container)"
+                    : "var(--md-sys-color-primary)"
+                  : undefined
+              }
+            >
+              {getChannelIcon(props.channel)}
+            </Symbol>
             <Show when={props.channel.icon}>
               <ChannelIcon
                 src={props.channel.iconURL}

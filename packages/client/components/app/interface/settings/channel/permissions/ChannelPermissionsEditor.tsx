@@ -5,6 +5,7 @@ import {
   API,
   Channel,
   DEFAULT_PERMISSION_DIRECT_MESSAGE,
+  Permission,
   Server,
 } from "stoat.js";
 import { css } from "styled-system/css";
@@ -43,35 +44,53 @@ export function ChannelPermissionsEditor(props: Props) {
     props.context instanceof Server ? "Server" : props.context.type;
 
   /**
-   * Current permission value, normalised to [allow, deny]
-   * @returns [allow, deny] BigInts
+   * Current permission value, normalised to [grants, overrides]
+   * - grants: set of granted wire keys (server_default / group contexts)
+   * - overrides: sparse wire map, true = allow / false = deny / absent = inherit
+   *   (server_role / channel_default / channel_role contexts)
+   * @returns [grants, overrides] tuple; the irrelevant half is empty
    */
-  function currentValue() {
+  function currentValue(): [Set<string>, Record<string, boolean>] {
     switch (props.type) {
       case "server_default":
-        return [BigInt(props.context.defaultPermissions), BigInt(0)];
+        return [
+          new Set(
+            Object.entries(props.context.defaultPermissions ?? {})
+              .filter(([, v]) => v)
+              .map(([k]) => k),
+          ),
+          {},
+        ];
       case "server_role":
         return [
-          BigInt(props.context.roles?.get(props.roleId)?.permissions.a || 0),
-          BigInt(props.context.roles?.get(props.roleId)?.permissions.d || 0),
+          new Set<string>(),
+          { ...(props.context.roles?.get(props.roleId)?.permissions ?? {}) },
         ];
       case "channel_default":
         return [
-          BigInt(props.context.defaultPermissions?.a || 0),
-          BigInt(props.context.defaultPermissions?.d || 0),
+          new Set<string>(),
+          { ...(props.context.defaultPermissions ?? {}) },
         ];
       case "channel_role":
         return [
-          BigInt(props.context.rolePermissions?.[props.roleId]?.a || 0),
-          BigInt(props.context.rolePermissions?.[props.roleId]?.d || 0),
+          new Set<string>(),
+          { ...(props.context.rolePermissions?.[props.roleId] ?? {}) },
         ];
-      case "group":
+      case "group": {
+        const grants =
+          props.context.permissions ??
+          Object.fromEntries(
+            DEFAULT_PERMISSION_DIRECT_MESSAGE.map((key) => [key, true]),
+          );
         return [
-          BigInt(
-            props.context.permissions ?? DEFAULT_PERMISSION_DIRECT_MESSAGE,
+          new Set(
+            Object.entries(grants)
+              .filter(([, v]) => v)
+              .map(([k]) => k),
           ),
-          BigInt(0),
+          {},
         ];
+      }
     }
   }
 
@@ -85,10 +104,21 @@ export function ChannelPermissionsEditor(props: Props) {
    * Whether there is a pending save
    */
   function unsavedChanges() {
-    const [a1, a2] = currentValue(),
-      [b1, b2] = value();
+    const [aGrants, aOverrides] = currentValue(),
+      [bGrants, bOverrides] = value();
 
-    return a1 !== b1 || a2 !== b2;
+    if (aGrants.size !== bGrants.size) return true;
+    for (const key of aGrants) if (!bGrants.has(key)) return true;
+
+    const keys = new Set([
+      ...Object.keys(aOverrides),
+      ...Object.keys(bOverrides),
+    ]);
+    for (const key of keys) {
+      if ((aOverrides[key] ?? undefined) !== (bOverrides[key] ?? undefined))
+        return true;
+    }
+    return false;
   }
 
   function hasChanges() {
@@ -116,26 +146,25 @@ export function ChannelPermissionsEditor(props: Props) {
    * @todo mutator
    */
   function savePermissions() {
+    const [grants, overrides] = value();
+
     switch (props.type) {
       case "server_default":
-        return props.context.setPermissions(undefined, Number(value()[0]));
+        return props.context.setPermissions(
+          undefined,
+          Object.fromEntries([...grants].map((key) => [key, true])),
+        );
       case "server_role":
-        return props.context.setPermissions(props.roleId, {
-          allow: Number(value()[0]),
-          deny: Number(value()[1]),
-        });
+        return props.context.setPermissions(props.roleId, { ...overrides });
       case "channel_default":
-        return props.context.setPermissions(undefined, {
-          allow: Number(value()[0]),
-          deny: Number(value()[1]),
-        });
+        return props.context.setPermissions(undefined, { ...overrides });
       case "channel_role":
-        return props.context.setPermissions(props.roleId, {
-          allow: Number(value()[0]),
-          deny: Number(value()[1]),
-        });
+        return props.context.setPermissions(props.roleId, { ...overrides });
       case "group":
-        return props.context.setPermissions(undefined, Number(value()[0]));
+        return props.context.setPermissions(
+          undefined,
+          Object.fromEntries([...grants].map((key) => [key, true])),
+        );
     }
   }
 
@@ -159,16 +188,14 @@ export function ChannelPermissionsEditor(props: Props) {
 
   const Permissions: {
     heading?: string;
-    key: string;
-    value: bigint;
+    key: keyof typeof Permission;
     title: string;
     description: Partial<Record<Context | "Any", string>>;
   }[] = [
     {
       heading: t`Admin`,
       key: "ManageChannel",
-      value: 1n ** 0n,
-      title: t`Manage Channel`,
+        title: t`Manage Channel`,
       description: {
         Group: t`Edit group name and description`,
         Any: t`Edit and delete channel`,
@@ -176,16 +203,14 @@ export function ChannelPermissionsEditor(props: Props) {
     },
     {
       key: "ManageServer",
-      value: 2n ** 1n,
-      title: t`Manage Server`,
+        title: t`Manage Server`,
       description: {
         Server: t`Edit the server's information and settings`,
       },
     },
     {
       key: "ManagePermissions",
-      value: 2n ** 2n,
-      title: t`Manage Permissions`,
+        title: t`Manage Permissions`,
       description: {
         Group: t`Whether other users can edit these settings`,
         TextChannel: t`Edit channel-specific role and default permissions`,
@@ -194,16 +219,14 @@ export function ChannelPermissionsEditor(props: Props) {
     },
     {
       key: "ManageRole",
-      value: 2n ** 3n,
-      title: t`Manage Roles`,
+        title: t`Manage Roles`,
       description: {
         Server: t`Create and edit server roles`,
       },
     },
     {
       key: "ManageCustomisation",
-      value: 2n ** 4n,
-      title: t`Manage Customisation`,
+        title: t`Manage Customisation`,
       description: {
         Server: t`Create server emoji`,
       },
@@ -211,64 +234,56 @@ export function ChannelPermissionsEditor(props: Props) {
     {
       heading: t`Members`,
       key: "KickMembers",
-      value: 2n ** 6n,
-      title: t`Kick Members`,
+        title: t`Kick Members`,
       description: {
         Server: t`Kick lower-ranking members from the server`,
       },
     },
     {
       key: "BanMembers",
-      value: 2n ** 7n,
-      title: t`Ban Members`,
+        title: t`Ban Members`,
       description: {
         Server: t`Ban lower-ranking members from the server`,
       },
     },
     {
       key: "TimeoutMembers",
-      value: 2n ** 8n,
-      title: t`Timeout Members`,
+        title: t`Timeout Members`,
       description: {
         Server: t`Temporarily prevent lower-ranking members from interacting`,
       },
     },
     {
       key: "AssignRoles",
-      value: 2n ** 9n,
-      title: t`Assign Roles`,
+        title: t`Assign Roles`,
       description: {
         Server: t`Assign lower-ranked roles to lower-ranking members`,
       },
     },
     {
       key: "ChangeNickname",
-      value: 2n ** 10n,
-      title: t`Change Nickname`,
+        title: t`Change Nickname`,
       description: {
         Server: t`Change own nickname`,
       },
     },
     {
       key: "ManageNicknames",
-      value: 2n ** 11n,
-      title: t`Manage Nicknames`,
+        title: t`Manage Nicknames`,
       description: {
         Server: t`Change other members' nicknames`,
       },
     },
     {
-      key: "ChangeAvavar",
-      value: 2n ** 12n,
-      title: t`Change Avatar`,
+      key: "ChangeAvatar",
+        title: t`Change Avatar`,
       description: {
         Server: t`Change own avatar`,
       },
     },
     {
       key: "RemoveAvatars",
-      value: 2n ** 13n,
-      title: t`Remove Avatars`,
+        title: t`Remove Avatars`,
       description: {
         Server: t`Remove other members' avatars`,
       },
@@ -276,8 +291,7 @@ export function ChannelPermissionsEditor(props: Props) {
     {
       heading: t`Channels`,
       key: "ViewChannel",
-      value: 2n ** 20n,
-      title: t`View Channel`,
+        title: t`View Channel`,
       description: {
         TextChannel: t`Able to access this channel`,
         Server: t`Able to access channels on this server`,
@@ -285,8 +299,7 @@ export function ChannelPermissionsEditor(props: Props) {
     },
     {
       key: "ReadMessageHistory",
-      value: 2n ** 21n,
-      title: t`Read Message History`,
+        title: t`Read Message History`,
       description: {
         TextChannel: t`Read past messages sent in channel`,
         Server: t`Read past messages sent in channels`,
@@ -294,8 +307,7 @@ export function ChannelPermissionsEditor(props: Props) {
     },
     {
       key: "SendMessage",
-      value: 2n ** 22n,
-      title: t`Send Messages`,
+        title: t`Send Messages`,
       description: {
         Group: t`Send messages in channel`,
         TextChannel: t`Send messages in channel`,
@@ -304,8 +316,7 @@ export function ChannelPermissionsEditor(props: Props) {
     },
     {
       key: "ManageMessages",
-      value: 2n ** 23n,
-      title: t`Manage Messages`,
+        title: t`Manage Messages`,
       description: {
         Group: t`Delete and pin messages sent by other members`,
         TextChannel: t`Delete and pin messages sent by other members`,
@@ -314,8 +325,7 @@ export function ChannelPermissionsEditor(props: Props) {
     },
     {
       key: "ManageWebhooks",
-      value: 2n ** 24n,
-      title: t`Manage Webhooks`,
+        title: t`Manage Webhooks`,
       description: {
         Group: t`Create and edit webhooks`,
         TextChannel: t`Create and edit webhooks`,
@@ -324,8 +334,7 @@ export function ChannelPermissionsEditor(props: Props) {
     },
     {
       key: "InviteOthers",
-      value: 2n ** 25n,
-      title: t`Invite Others`,
+        title: t`Invite Others`,
       description: {
         Group: t`Add new members to the group`,
         Any: t`Create invites for others to use`,
@@ -334,41 +343,44 @@ export function ChannelPermissionsEditor(props: Props) {
     {
       heading: t`Messaging`,
       key: "SendEmbeds",
-      value: 2n ** 26n,
-      title: t`Send Embeds`,
+        title: t`Send Embeds`,
       description: {
         Any: t`Send embedded content such as link embeds or custom embeds`,
       },
     },
     {
       key: "UploadFiles",
-      value: 2n ** 27n,
-      title: t`Upload Files`,
+        title: t`Upload Files`,
       description: {
         Any: t`Send attachments to chat`,
       },
     },
     {
       key: "Masquerade",
-      value: 2n ** 28n,
-      title: t`Masquerade`,
+        title: t`Masquerade`,
       description: {
         Any: t`Allow members to change name and avatar per-message`,
       },
     },
     {
       key: "React",
-      value: 2n ** 29n,
-      title: t`React`,
+        title: t`React`,
       description: {
         Any: t`React to messages with emoji`,
+      },
+    },
+    {
+      key: "UseExternalEmojis",
+        title: t`Use External Emojis`,
+      description: {
+        Server: t`Use emoji from other servers`,
+        TextChannel: t`Use emoji from other servers`,
       },
     },
 
     {
       key: "BypassSlowmode",
-      value: 2n ** 39n,
-      title: t`Bypass Slowmode`,
+        title: t`Bypass Slowmode`,
       description: {
         Server: t`Bypasses slowmode in channels`,
         TextChannel: t`Bypasses slowmode in channels`,
@@ -377,8 +389,7 @@ export function ChannelPermissionsEditor(props: Props) {
     {
       heading: t`Voice`,
       key: "Connect",
-      value: 2n ** 30n,
-      title: t`Connect`,
+        title: t`Connect`,
       description: {
         TextChannel: t`Connect to voice channel`,
         Server: t`Connect to voice channel`,
@@ -386,8 +397,7 @@ export function ChannelPermissionsEditor(props: Props) {
     },
     {
       key: "Speak",
-      value: 2n ** 31n,
-      title: t`Speak`,
+        title: t`Speak`,
       description: {
         TextChannel: t`Able to speak in voice call`,
         Server: t`Able to speak in voice call`,
@@ -395,8 +405,7 @@ export function ChannelPermissionsEditor(props: Props) {
     },
     {
       key: "Video",
-      value: 2n ** 32n,
-      title: t`Video`,
+        title: t`Video`,
       description: {
         TextChannel: t`Share camera or screen in voice call`,
         Server: t`Share camera or screen in voice call`,
@@ -404,8 +413,7 @@ export function ChannelPermissionsEditor(props: Props) {
     },
     {
       key: "MuteMembers",
-      value: 2n ** 33n,
-      title: t`Mute Members`,
+        title: t`Mute Members`,
       description: {
         TextChannel: t`Mute lower-ranking members in voice call`,
         Server: t`Mute lower-ranking members in voice call`,
@@ -413,8 +421,7 @@ export function ChannelPermissionsEditor(props: Props) {
     },
     {
       key: "DeafenMembers",
-      value: 2n ** 34n,
-      title: t`Deafen Members`,
+        title: t`Deafen Members`,
       description: {
         TextChannel: t`Deafen lower-ranking members in voice call`,
         Server: t`Deafen lower-ranking members in voice call`,
@@ -422,8 +429,7 @@ export function ChannelPermissionsEditor(props: Props) {
     },
     {
       key: "MoveMembers",
-      value: 2n ** 35n,
-      title: t`Move Members`,
+        title: t`Move Members`,
       description: {
         TextChannel: t`Move members between voice channels`,
         Server: t`Move members between voice channels`,
@@ -431,8 +437,7 @@ export function ChannelPermissionsEditor(props: Props) {
     },
     {
       key: "Listen",
-      value: 2n ** 36n,
-      title: t`Listen`,
+        title: t`Listen`,
       description: {
         TextChannel: t`Hear other people and see their video`,
         Server: t`Hear other people and see their video`,
@@ -441,16 +446,14 @@ export function ChannelPermissionsEditor(props: Props) {
     {
       heading: t`Mentions`,
       key: "MentionEveryone",
-      value: 2n ** 37n,
-      title: t`Mention Everyone`,
+        title: t`Mention Everyone`,
       description: {
         Any: t`Mention everyone and online members inside the server`,
       },
     },
     {
       key: "MentionRoles",
-      value: 2n ** 38n,
-      title: t`Mention Roles`,
+        title: t`Mention Roles`,
       description: {
         Any: t`Mention specific roles`,
       },
@@ -496,13 +499,21 @@ export function ChannelPermissionsEditor(props: Props) {
                   key={entry.key}
                   title={entry.title}
                   description={description(entry) as string}
-                  value={(value()[0] & entry.value) == entry.value}
+                  value={value()[0].has(Permission[entry.key])}
                   onChange={() =>
-                    setValue((v) => [v[0] ^ BigInt(entry.value), v[1]])
+                    setValue((v) => {
+                      const grants = new Set(v[0]);
+                      if (grants.has(Permission[entry.key])) {
+                        grants.delete(Permission[entry.key]);
+                      } else {
+                        grants.add(Permission[entry.key]);
+                      }
+                      return [grants, v[1]];
+                    })
                   }
-                  havePermission={
-                    (props.context.permission & entry.value) === entry.value
-                  }
+                  havePermission={props.context.permission.has(
+                    Permission[entry.key],
+                  )}
                 />
               }
             >
@@ -518,24 +529,26 @@ export function ChannelPermissionsEditor(props: Props) {
                   title={entry.title}
                   description={description(entry) as string}
                   value={
-                    (value()[0] & entry.value) == entry.value
+                    value()[1][Permission[entry.key]] === true
                       ? "allow"
-                      : (value()[1] & entry.value) == entry.value
+                      : value()[1][Permission[entry.key]] === false
                         ? "deny"
                         : "neutral"
                   }
                   onChange={(target) => {
-                    let allow = value()[0] & ~entry.value;
-                    let deny = value()[1] & ~entry.value;
+                    const overrides = { ...value()[1] };
 
-                    if (target === "allow") allow |= entry.value;
-                    if (target === "deny") deny |= entry.value;
+                    if (target === "allow")
+                      overrides[Permission[entry.key]] = true;
+                    else if (target === "deny")
+                      overrides[Permission[entry.key]] = false;
+                    else delete overrides[Permission[entry.key]];
 
-                    setValue([allow, deny]);
+                    setValue([value()[0], overrides]);
                   }}
-                  havePermission={
-                    (props.context.permission & entry.value) === entry.value
-                  }
+                  havePermission={props.context.permission.has(
+                    Permission[entry.key],
+                  )}
                 />
               </Match>
             </Switch>

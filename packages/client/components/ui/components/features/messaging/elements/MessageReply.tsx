@@ -8,6 +8,7 @@ import { styled } from "styled-system/jsx";
 
 import { floatingUserMenusFromMessage } from "@revolt/app/menus/UserContextMenu";
 import { renderSimpleMarkdown } from "@revolt/markdown";
+import { truncateKeepingEmoji } from "@revolt/markdown/emoji/util";
 import { Avatar, typography } from "@revolt/ui/components/design";
 import { NonBreakingText } from "@revolt/ui/components/utils";
 
@@ -28,6 +29,11 @@ interface Props {
    * Whether to hide the left side reply indicator
    */
   noDecorations?: boolean;
+
+  /**
+   * Whether to inherit the parent container's text colour
+   */
+  preview?: boolean;
 }
 
 export const Base = styled("div", {
@@ -66,6 +72,12 @@ export const Base = styled("div", {
           marginInlineStart: "30px",
         },
       },
+    },
+    preview: {
+      true: {
+        color: "inherit",
+      },
+      false: {},
     },
   },
   defaultVariants: {
@@ -108,14 +120,18 @@ const Link = styled("a", {
 export function MessageReply(props: Props) {
   const renderReplyContent = (content: string) => {
     if (content.length > 128) {
-      content = content.slice(0, 128) + "...";
+      content = truncateKeepingEmoji(content, 128) + "...";
     }
 
     return renderSimpleMarkdown(content.replace(/\n/g, " "));
   };
 
   return (
-    <Base noDecorations={props.noDecorations}>
+    <Base
+      class="msgreply"
+      noDecorations={props.noDecorations}
+      preview={props.preview}
+    >
       <Switch fallback={<Trans>Message not loaded, click to jump</Trans>}>
         <Match when={props.message?.author?.relationship === "Blocked"}>
           <Trans>Blocked User</Trans>
@@ -129,7 +145,14 @@ export function MessageReply(props: Props) {
             <NonBreakingText>
               <Username
                 colour={props.message!.roleColour!}
-                username={(props.mention ? "@" : "") + props.message!.username}
+                username={
+                  (props.mention ? "@" : "") +
+                  (props.message!.masquerade?.name ??
+                    props.message!.member?.nickname ??
+                    props.message!.author?.displayName ??
+                    props.message!.author?.username ??
+                    props.message!.username)
+                }
               />
             </NonBreakingText>
           </div>

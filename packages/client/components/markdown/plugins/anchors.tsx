@@ -4,6 +4,7 @@ import { Trans } from "@lingui/solid/macro";
 import { cva } from "styled-system/css";
 
 import { MessageContextMenu, useMessage } from "@revolt/app";
+import { getChannelIcon } from "@revolt/common";
 import {
   DAWNCHAT_IN_APP_ORIGINS,
   INVITE_SHORTENER_ORIGINS,
@@ -24,7 +25,10 @@ import MdPeople from "@material-design-icons/svg/outlined/people.svg?component-s
 const link = cva({
   base: {
     cursor: "pointer",
-    color: "var(--md-sys-color-primary) !important",
+    color: "var(--md-sys-color-primary)",
+    _hover: {
+      textDecorationColor: "currentColor",
+    },
   },
 });
 
@@ -42,9 +46,9 @@ const internalLink = cva({
     cursor: "pointer",
     fontWeight: 600,
     borderRadius: "var(--borderRadius-lg)",
-    fill: "var(--md-sys-color-on-primary)",
-    color: "var(--md-sys-color-on-primary)",
-    background: "var(--md-sys-color-primary)",
+    fill: "var(--md-sys-color-on-primary-fixed)",
+    color: "var(--md-sys-color-on-primary-fixed)",
+    background: "var(--md-sys-color-primary-fixed-dim)",
   },
 });
 
@@ -65,6 +69,7 @@ export function RenderAnchor(
 
   const [localProps, remoteProps] = splitProps(props, [
     "href",
+    "title",
     "target",
     "disabled",
   ]);
@@ -159,7 +164,9 @@ export function RenderAnchor(
               target={remote ? "_blank" : void 0}
               // END HOTFIX
             >
-              <Symbol>tag</Symbol>
+              <Symbol>
+                {remote ? "tag" : getChannelIcon(channel(), "mention")}
+              </Symbol>
               {remote ? <Trans>Remote Channel</Trans> : channel()!.name}
               {params.exactMessage && (
                 <>
@@ -222,9 +229,10 @@ export function RenderAnchor(
         return (
           <LinkComponent
             {...remoteProps}
-            class={link()}
+            class={link() + (remoteProps.class ? ` ${remoteProps.class}` : "")}
             disabled={localProps.disabled}
             href={internalUrl()}
+            title={localProps.title ?? localProps.href}
           />
         );
       }
@@ -255,20 +263,23 @@ export function RenderAnchor(
         fallback={
           <LinkComponent
             {...remoteProps}
-            class={link()}
+            class={link() + (remoteProps.class ? ` ${remoteProps.class}` : "")}
             dest={localProps.href}
             disabled={localProps.disabled}
             onClick={onHandleWarning}
+            href={localProps.href}
             onAuxClick={onHandleWarning}
+            title={localProps.title ?? localProps.href}
           />
         }
       >
         <LinkComponent
           {...remoteProps}
-          class={link()}
+          class={link() + (remoteProps.class ? ` ${remoteProps.class}` : "")}
           disabled={localProps.disabled}
           dest={localProps.href}
           href={localProps.href}
+          title={localProps.title ?? localProps.href}
           target={"_blank"}
           rel="noreferrer"
         />

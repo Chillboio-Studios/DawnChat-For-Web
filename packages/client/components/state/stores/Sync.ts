@@ -7,17 +7,16 @@ import { Client } from "stoat.js";
 import { State } from "..";
 
 import { AbstractStore } from ".";
-import { TypeNotificationOptions } from "./NotificationOptions";
-import { TypeOrdering } from "./Ordering";
-import { TypeReleaseNotes } from "./ReleaseNotes";
 
 type SynchronisedStores =
+  | "favourites"
   | "ordering"
   | "notifications"
   | "release-notes"
   | "server-folders";
 
 const STORE_KEYS: SynchronisedStores[] = [
+  "favourites",
   "ordering",
   "notifications",
   "release-notes",
@@ -63,6 +62,7 @@ export class Sync extends AbstractStore<"sync", TypeSynchronisation> {
   default(): TypeSynchronisation {
     return {
       revision: {
+        favourites: 0,
         ordering: 0,
         notifications: 0,
         "release-notes": 0,
@@ -183,15 +183,10 @@ export class Sync extends AbstractStore<"sync", TypeSynchronisation> {
       // if ts is newer or this value does not exist on the local store, hydrate the store with it
       this.set("revision", key, ts);
       this.#blockSync.add(key);
-      this.state.set(key, parsed);
+      this.state.set(key, false, parsed);
     } else if (ts !== this.ts(key)) {
       // if ts is old, trigger write to synchronise to remote, but only if the data has been updated
-      if (
-        !isEqual(
-          this.state[key].get(),
-          parsed as TypeOrdering & TypeNotificationOptions & TypeReleaseNotes,
-        )
-      ) {
+      if (!isEqual(this.state[key].get(), parsed)) {
         this.touch(key);
       }
     }

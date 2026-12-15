@@ -51,7 +51,9 @@ function VariantLive() {
     <Base>
       <Show
         when={voice.isAndroidNativeActive}
-        fallback={<TrackLoop tracks={tracks}>{() => <ParticipantLive />}</TrackLoop>}
+        fallback={
+          <TrackLoop tracks={tracks}>{() => <ParticipantLive />}</TrackLoop>
+        }
       >
         <For each={voice.androidParticipants()}>
           {(participant) => (
@@ -92,16 +94,16 @@ function VariantPreview(props: { channel: Channel }) {
 function ParticipantLive() {
   const participant = useEnsureParticipant();
 
-  const isMuted = useIsMuted({
-    participant,
+  const isMuted = useIsMuted(() => ({
+    participant: participant(),
     source: Track.Source.Microphone,
-  });
+  }));
 
   const isSpeaking = useIsSpeaking(participant);
 
   return (
     <CommonUser
-      userId={participant.identity}
+      userId={participant().identity}
       speaking={isSpeaking()}
       muted={isMuted()}
       deafened={false}

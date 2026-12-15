@@ -12,7 +12,7 @@ import { useLingui } from "@lingui/solid/macro";
 import { Channel } from "stoat.js";
 
 import { useClient } from "@revolt/client";
-import { debounce } from "@revolt/common";
+import { debounce, useDevice } from "@revolt/common";
 import { createIsTimedOut } from "@revolt/common/lib/createIsTimedOut";
 import { useInstance } from "@revolt/instance";
 import { createKeybind, Keybind, KeybindAction } from "@revolt/keybinds";
@@ -51,7 +51,8 @@ export function MessageComposition(props: Props) {
   const { t } = useLingui();
   const client = useClient();
   const { limits } = useInstance();
-  const { openModal } = useModals();
+  const { layout } = useDevice();
+  const { showError } = useModals();
 
   const isTimedOut = createIsTimedOut(
     () => props.channel?.server?.member?.timeout,
@@ -78,13 +79,23 @@ export function MessageComposition(props: Props) {
   const isAlmostTooLong = () => messageLength() > maxMessageLength() - 200;
   const wayTooLong = () => messageLength() > maxMessageLength() + 9999;
 
+  // Sending is blocked while previewing the server as a role
+  const readOnly = () => !!props.channel.server?.readOnly;
+
   // Can the user upload files here?
   const canUploadFiles = createMemo(() => {
     return (
       props.channel.havePermission("SendMessage") &&
-      props.channel.havePermission("UploadFiles")
+      props.channel.havePermission("UploadFiles") &&
+      !readOnly()
     );
   });
+
+  const forceEnableSendButton = () => layout() === "phone";
+
+  const sendButtonEnabled = () =>
+    forceEnableSendButton() ||
+    (state.settings.getValue("accessibility:show_send_button") ?? false);
 
   // Whether the send button should be active/clickable
   const canSend = createMemo(() => {
@@ -125,6 +136,13 @@ export function MessageComposition(props: Props) {
       () => setInitialValue([currentValue()]),
       { defer: true },
     ),
+  );
+
+  // The editor is recreated when a preview or timeout ends, so start it from the draft
+  createEffect(
+    on([readOnly, isTimedOut], () => setInitialValue([currentValue()]), {
+      defer: true,
+    }),
   );
 
   createEffect(
@@ -244,28 +262,21 @@ export function MessageComposition(props: Props) {
 
     if (rejectedFiles.length > 0) {
       const maxSizeFormatted = humanFileSize(maxSize);
-
+      let error;
       if (rejectedFiles.length === 1) {
         const file = rejectedFiles[0];
         const fileSize = humanFileSize(file.size);
-        const error = new Error(
+        error = new Error(
           t`The file "${file.name}" (${fileSize}) exceeds the maximum size limit of ${maxSizeFormatted}.`,
         );
         error.name = "File too large";
-        openModal({
-          type: "error2",
-          error,
-        });
       } else {
-        const error = new Error(
+        error = new Error(
           t`${rejectedFiles.length} files exceed the maximum size limit of ${maxSizeFormatted} and were not uploaded.`,
         );
         error.name = "Files too large";
-        openModal({
-          type: "error2",
-          error,
-        });
       }
+      showError(error);
     }
 
     for (const file of validFiles) {
@@ -407,12 +418,17 @@ export function MessageComposition(props: Props) {
             </Show>
             <MessageBox.ActionContainer>
               <CompositionMediaPicker
+                channel={props.channel}
                 onMessage={sendMessage}
                 onTextReplacement={(text) => setNodeReplacement([text])}
               >
                 {(triggerProps) => (
                   <>
-                    <Show when={!canSend()}>
+                    <Show
+                      when={
+                        !canSend() && props.channel.havePermission("SendEmbeds")
+                      }
+                    >
                       <MessageBox.InlineIcon>
                         <IconButton onPress={triggerProps.onClickGif}>
                           <Symbol>gif</Symbol>
@@ -439,22 +455,26 @@ export function MessageComposition(props: Props) {
               : t`Message ${props.channel.name}`
         }
         sendingAllowed={
-          props.channel.havePermission("SendMessage") && !isTimedOut()
+          props.channel.havePermission("SendMessage") &&
+          !isTimedOut() &&
+          !readOnly()
         }
         timeoutActive={isTimedOut()}
+        previewActive={
+          readOnly() && props.channel.havePermission("SendMessage")
+        }
         autoCompleteSearchSpace={searchSpace}
         updateDraftSelection={(start, end) =>
           state.draft.setSelection(props.channel.id, start, end)
         }
-        hasActionsAppend={
-          state.settings.getValue("appearance:show_send_button") || false
-        }
+        hasActionsAppend={sendButtonEnabled()}
         actionsAppend={
-          <Show when={state.settings.getValue("appearance:show_send_button")}>
+          <Show when={sendButtonEnabled()}>
             <IconButton
               _compositionSendMessage
               size="sm"
-              variant={canSend() ? "filled" : "tonal"}
+              variant="filled"
+              selected={canSend()}
               shape="square"
               isDisabled={!canSend()}
               onPress={sendMessage}

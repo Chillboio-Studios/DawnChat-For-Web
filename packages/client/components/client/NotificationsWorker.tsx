@@ -1,4 +1,4 @@
-import { createEffect, onCleanup, onMount } from "solid-js";
+import { createEffect, onCleanup } from "solid-js";
 
 import { useLingui } from "@lingui/solid/macro";
 import {
@@ -192,8 +192,9 @@ export function NotificationsWorker() {
       body = t`Sent ${message.attachments!.length} attachments`;
     }
 
-    // Don't continue if we don't have notification permissions
+    // Don't continue without notification permissions (iOS only has Notification in home screen apps)
     if (
+      typeof Notification === "undefined" ||
       Notification.permission !== "granted" ||
       state.settings.desktopNotificationsState !== "allowed"
     )
@@ -219,8 +220,9 @@ export function NotificationsWorker() {
   }
 
   createEffect(() => {
-    client().addListener("messageCreate", onMessage);
-    onCleanup(() => client().removeListener("messageCreate", onMessage));
+    const c = client();
+    c.addListener("messageCreate", onMessage);
+    onCleanup(() => c.removeListener("messageCreate", onMessage));
   });
 
   /**
@@ -232,8 +234,11 @@ export function NotificationsWorker() {
     initNotifications();
   }
 
-  onMount(() => {
-    document.addEventListener("click", tryRequest);
+  createEffect(() => {
+    if (client().ready()) {
+      document.addEventListener("click", tryRequest);
+      onCleanup(() => document.removeEventListener("click", tryRequest));
+    }
   });
 
   onCleanup(() => document.removeEventListener("click", tryRequest));

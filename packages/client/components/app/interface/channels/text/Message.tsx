@@ -21,8 +21,14 @@ import { decodeTime } from "ulid";
 import { useClient } from "@revolt/client";
 import { isGif } from "@revolt/common/lib/gifs";
 import { useTime } from "@revolt/i18n";
+import { useInstance } from "@revolt/instance";
 import { Markdown } from "@revolt/markdown";
-import { startsWithPackPUA } from "@revolt/markdown/emoji/UnicodeEmoji";
+import {
+  isRegionalIndicator,
+  startsWithPackPUA,
+} from "@revolt/markdown/emoji/UnicodeEmoji";
+import { UNICODE_ZWNJ } from "@revolt/markdown/emoji/util";
+import { useModals } from "@revolt/modal";
 import { useState } from "@revolt/state";
 import {
   Attachment,
@@ -115,6 +121,8 @@ export function Message(props: Props) {
   const state = useState();
   const { t } = useLingui();
   const client = useClient();
+  const instance = useInstance();
+  const { showError } = useModals();
 
   const [isHovering, setIsHovering] = createSignal(false);
   const [reactPicker, setReactPicker] = createSignal<MediaPickerProps>();
@@ -126,21 +134,41 @@ export function Message(props: Props) {
   const isOnlyGIF = () =>
     props.message.embeds &&
     props.message.embeds.length === 1 &&
-    isGif(props.message.embeds[0]) &&
+    isGif(props.message.embeds[0], [instance.gifboxUrl]) &&
     props.message.content &&
     !props.message.content.replace(RE_URL, "").length;
 
   /**
-   * React with an emoji
-   * @param emoji Emoji
+   * Convert picker text back into the canonical emoji reaction key
    */
-  const react = (emoji: string) => props.message.react(emoji);
+  const canonicalPickerEmoji = (emoji: string) => {
+    if (!startsWithPackPUA(emoji)) return emoji;
+
+    const withoutPack = emoji.slice(1);
+    return withoutPack.startsWith(UNICODE_ZWNJ) &&
+      isRegionalIndicator(withoutPack.substring(1))
+      ? withoutPack.substring(1)
+      : withoutPack;
+  };
+
+  /**
+   * React with an emoji
+   * @param emojiId Emoji
+   * @param track Whether to track this as a usage
+   */
+  const react = (emojiId: string, track = true) => {
+    if (track) {
+      state.favourites.recordUse(emojiId);
+    }
+    return props.message.react(emojiId).catch(showError);
+  };
 
   /**
    * Remove emoji reaction
    * @param emoji Emoji
    */
-  const unreact = (emoji: string) => props.message.unreact(emoji);
+  const unreact = (emoji: string) =>
+    props.message.unreact(emoji).catch(showError);
 
   // Derive pronouns member takes precedence over author
   const pronouns = () =>
@@ -354,6 +382,7 @@ export function Message(props: Props) {
           />
         </Show>
         <CompositionMediaPicker
+          channel={props.message.channel}
           onMessage={(content) =>
             props.message?.channel?.sendMessage({
               content,
@@ -364,9 +393,8 @@ export function Message(props: Props) {
             react(
               emoji.startsWith(":")
                 ? emoji.slice(1, emoji.length - 1)
-                : startsWithPackPUA(emoji)
-                  ? emoji.slice(1)
-                  : emoji,
+                : canonicalPickerEmoji(emoji),
+              false,
             )
           }
         >
@@ -399,7 +427,7 @@ export function Message(props: Props) {
             props.message.reactions as never as Map<string, Set<string>>
           }
           interactions={props.message.interactions}
-          userId={client().user!.id}
+          userId={client().user?.id}
           addReaction={react}
           removeReaction={unreact}
         />

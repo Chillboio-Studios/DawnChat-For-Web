@@ -1,16 +1,15 @@
-import { Match, Switch } from "solid-js";
+import { Match, Show, Switch } from "solid-js";
 
 import { Trans } from "@lingui/solid/macro";
 
 import { useClientLifecycle } from "@revolt/client";
 import { State, TransitionType } from "@revolt/client/Controller";
+import { useError } from "@revolt/i18n";
 import { useModals } from "@revolt/modal";
 import { A, Navigate } from "@revolt/routing";
-import { Button, Column, Row, Text, iconSize } from "@revolt/ui";
-
-import MdArrowBack from "@material-design-icons/svg/filled/arrow_back.svg?component-solid";
-
 import { useState } from "@revolt/state";
+import { Button, Column, Row, Symbol, Text } from "@revolt/ui";
+
 import { FlowTitle } from "./Flow";
 import { Fields, Form } from "./Form";
 
@@ -20,7 +19,8 @@ import { Fields, Form } from "./Form";
 export default function FlowLogin() {
   const state = useState();
   const modals = useModals();
-  const { lifecycle, isLoggedIn, isError, login, selectUsername } =
+  const error = useError();
+  const { lifecycle, isLoggedIn, isError, login, selectUsername, logout } =
     useClientLifecycle();
 
   /**
@@ -32,23 +32,7 @@ export default function FlowLogin() {
     const password = data.get("password") as string;
 
     if (!email || !password) return false;
-
-    return login(
-      {
-        email,
-        password,
-      },
-      modals,
-    );
-  }
-
-  /**
-   * Leave the error state so the login form works again
-   */
-  function dismissError() {
-    lifecycle.transition({
-      type: TransitionType.Dismiss,
-    });
+    return login({ email, password }, modals);
   }
 
   /**
@@ -59,6 +43,9 @@ export default function FlowLogin() {
     const username = data.get("username") as string;
     await selectUsername(username);
   }
+
+  const invalSession = () =>
+    (lifecycle.permanentError as { type: string })?.type === "InvalidSession";
 
   return (
     <>
@@ -94,41 +81,38 @@ export default function FlowLogin() {
         }
       >
         <Match when={isLoggedIn()}>
-          <Navigate href={state.layout.popNextPath() ?? "/app"} />
-        </Match>
-        <Match
-          when={isError() && lifecycle.permanentError === "InvalidSession"}
-        >
-          <FlowTitle
-            subtitle={
-              <Trans>
-                Your session ended, possibly because you logged out on another
-                device. Log in again to continue.
-              </Trans>
-            }
-          >
-            <Trans>You've been logged out</Trans>
-          </FlowTitle>
-
-          <Button variant="filled" onPress={dismissError}>
-            <Trans>Log in again</Trans>
-          </Button>
+          <Navigate href={state.auth.popNextPath()} />
         </Match>
         <Match when={isError()}>
-          <FlowTitle
-            subtitle={
-              <Trans>
-                We couldn't finish logging you in. Try again, and if it keeps
-                happening, check DawnChat's status.
-              </Trans>
-            }
-          >
-            <Trans>Something went wrong</Trans>
+          <FlowTitle subtitle={error(lifecycle.permanentError)}>
+            <Show
+              when={invalSession()}
+              fallback={<Trans>Something went wrong</Trans>}
+            >
+              <Trans>You've been logged out</Trans>
+            </Show>
           </FlowTitle>
 
-          <Button variant="filled" onPress={dismissError}>
-            <Trans>Try again</Trans>
-          </Button>
+          <Show
+            when={!invalSession()}
+            fallback={
+              <Button variant="filled" onPress={logout}>
+                <Trans>Log in</Trans>
+              </Button>
+            }
+          >
+            <Button
+              variant="filled"
+              onPress={() =>
+                lifecycle.transition({ type: TransitionType.Dismiss })
+              }
+            >
+              <Trans>Try again</Trans>
+            </Button>
+            <Button variant="text" onPress={logout}>
+              <Trans>Delete session</Trans>
+            </Button>
+          </Show>
         </Match>
         <Match when={lifecycle.state() === State.LoggingIn}>
           {/* the shared bubble shows the loading state */}
@@ -159,7 +143,7 @@ export default function FlowLogin() {
                   })
                 }
               >
-                <MdArrowBack {...iconSize("1.2em")} /> <Trans>Cancel</Trans>
+                <Symbol size={18}>arrow_back</Symbol> <Trans>Cancel</Trans>
               </Button>
               <Button type="submit" size="md">
                 <Trans>Confirm</Trans>

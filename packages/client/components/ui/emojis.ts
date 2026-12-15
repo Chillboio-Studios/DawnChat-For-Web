@@ -7,6 +7,7 @@ type EmojiDefinition = {
 
 export const EMOJI_MAP: EmojiDefinition[] = [];
 export const EMOJI_MAP_DEDUPE: EmojiDefinition[] = [];
+export const CODEPOINT_TO_EMOJI: Record<string, EmojiDefinition> = {};
 export const EMOJI_KEYS: Set<string> = new Set();
 export const SHORTHAND_TO_EMOJI: Record<string, EmojiDefinition> = {};
 export const MAPPED_EMOJI_KEYS: {
@@ -24,6 +25,7 @@ for (let i = 0; i < emojiMapping.length; i++) {
   if (!EMOJI_MAP_DEDUPE.find((e) => e.emoji === ed.emoji)) {
     EMOJI_MAP_DEDUPE.push(ed);
   }
+  CODEPOINT_TO_EMOJI[ed.emoji] = ed;
   for (let j = 0; j < shorthands.length; j++) {
     EMOJI_KEYS.add(shorthands[j]);
     SHORTHAND_TO_EMOJI[shorthands[j]] = ed;
@@ -33,4 +35,17 @@ for (let i = 0; i < emojiMapping.length; i++) {
 
 export function getEmojiByShorthand(sh: string): EmojiDefinition | undefined {
   return SHORTHAND_TO_EMOJI[sh];
+}
+
+export function getEmojiByCodepoint(cp: string): EmojiDefinition | undefined {
+  return CODEPOINT_TO_EMOJI[cp];
+}
+
+export function isCustomEmoji(emoji: string): boolean {
+  return (
+    !!emoji &&
+    !getEmojiByCodepoint(emoji) &&
+    !getEmojiByShorthand(emoji) &&
+    emoji.length === 26
+  );
 }

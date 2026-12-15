@@ -56,7 +56,6 @@ export function NotificationContextMenu(props: { channel: Channel }) {
         }
       >
         <ContextMenuSubMenu
-          onClick={() => state.notifications.setChannelMute(props.channel, {})}
           buttonContent={<Trans>Mute Channel</Trans>}
           symbol={MdDoNotDisturbOn}
         >
@@ -75,11 +74,11 @@ export function NotificationContextMenu(props: { channel: Channel }) {
             {([timeMin, i18n]) => (
               <ContextMenuButton
                 onClick={() =>
-                  state.notifications.setChannelMute(props.channel, {
-                    until: timeMin
-                      ? +dayjs().add(timeMin, "minutes")
-                      : undefined,
-                  })
+                  timeMin
+                    ? state.notifications.setChannelMute(props.channel, {
+                        until: +dayjs().add(timeMin, "minutes"),
+                      })
+                    : state.notifications.setChannel(props.channel, "none")
                 }
                 _titleCase={false}
               >

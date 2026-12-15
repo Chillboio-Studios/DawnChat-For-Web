@@ -43,7 +43,7 @@ export default function FlowReset() {
       >
         <Trans>Reset password</Trans>
       </FlowTitle>
-      <Form onSubmit={reset} captcha={config.features.captcha.key}>
+      <Form onSubmit={reset} captcha={config.features.captcha.site_key}>
         <Fields fields={["email"]} />
         <Button type="submit" size="md">
           <Trans>Reset</Trans>

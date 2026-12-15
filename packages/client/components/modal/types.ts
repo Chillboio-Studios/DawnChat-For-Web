@@ -19,6 +19,7 @@ import {
   File as StoatFile,
   User,
   VideoEmbed,
+  WebsiteEmbed,
 } from "stoat.js";
 
 import type { SettingsConfigurations } from "@revolt/app";
@@ -161,15 +162,14 @@ export type Modals =
     }
   | {
       type: "error2";
-
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      error: any;
+      error: unknown;
     }
   | {
       type: "image_viewer";
       embed?: ImageEmbed;
-      gif?: VideoEmbed;
+      gif?: ImageEmbed | VideoEmbed | WebsiteEmbed;
       file?: StoatFile;
+      originalUrl?: string;
     }
   | {
       type: "join_server";
@@ -380,4 +380,17 @@ export type Modals =
       files: File[];
       resolve: (files: File[] | null) => void;
       maxSize: number | undefined;
+    }
+  | {
+      type: "quick_switch";
+    }
+  | {
+      type: "swap_user";
+    }
+  | {
+      type: "avatar_radius";
+    }
+  | {
+      type: "view_as_role";
+      server: Server;
     };

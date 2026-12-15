@@ -14,10 +14,12 @@ import Panzoom, { PanzoomObject } from "@panzoom/panzoom";
 import { css } from "styled-system/css";
 import { styled } from "styled-system/jsx";
 
+import { ImageEmbed, VideoEmbed, WebsiteEmbed } from "stoat.js";
+
+import { MessageContextMenu } from "@revolt/app";
 import { Column, Dialog, DialogProps, IconButton, Text } from "@revolt/ui";
 import { Symbol } from "@revolt/ui/components/utils/Symbol";
 
-import { isGifBox } from "@revolt/common/lib/gifs";
 import { Modals } from "../types";
 
 export function ImageViewerModal(
@@ -26,6 +28,23 @@ export function ImageViewerModal(
   const [ref, setRef] = createSignal<HTMLElement>();
 
   let panzoom: PanzoomObject;
+
+  const gifVideo = () =>
+    props.gif instanceof WebsiteEmbed
+      ? props.gif.video
+      : props.gif instanceof VideoEmbed
+        ? props.gif
+        : undefined;
+  const gifImage = () =>
+    props.gif instanceof WebsiteEmbed
+      ? props.gif.image
+      : props.gif instanceof ImageEmbed
+        ? props.gif
+        : undefined;
+  const gifUrl = () =>
+    props.gif instanceof WebsiteEmbed
+      ? (props.gif.originalUrl ?? props.gif.url)
+      : props.gif?.url;
 
   createEffect(
     on(
@@ -130,7 +149,7 @@ export function ImageViewerModal(
                       <a
                         target="_blank"
                         rel="noreferrer"
-                        href={props.embed?.url || props.gif?.url}
+                        href={props.originalUrl || props.embed?.url || gifUrl()}
                       >
                         <IconButton>
                           <Symbol>open_in_new</Symbol>
@@ -147,6 +166,11 @@ export function ImageViewerModal(
                 <Match when={props.file}>
                   <Image
                     ref={setRef}
+                    use:floating={{
+                      contextMenu: () => (
+                        <MessageContextMenu file={props.file} />
+                      ),
+                    }}
                     style={{
                       "aspect-ratio": `${(props.file!.metadata as { width: number }).width}/${(props.file!.metadata as { height: number }).height}`,
                     }}
@@ -157,6 +181,11 @@ export function ImageViewerModal(
                 <Match when={props.embed}>
                   <Image
                     ref={setRef}
+                    use:floating={{
+                      contextMenu: () => (
+                        <MessageContextMenu file={props.embed} />
+                      ),
+                    }}
                     style={{
                       "aspect-ratio": `${props.embed!.width}/${props.embed!.height}`,
                     }}
@@ -165,22 +194,54 @@ export function ImageViewerModal(
                   />
                 </Match>
                 <Match when={props.gif}>
-                  <Video
-                    ref={setRef}
-                    playsinline
-                    loop
-                    muted
-                    autoplay
-                    style={{
-                      "aspect-ratio": `${props.gif!.width}/${props.gif!.height}`,
-                    }}
-                    src={
-                      isGifBox(props.gif!)
-                        ? props.gif!.proxiedURL
-                        : props.gif!.url
-                    }
-                    onClick={(e) => e.stopPropagation()}
-                  />
+                  {(gif) => (
+                    <Switch>
+                      <Match when={gifVideo()}>
+                        {(video) => (
+                          <Video
+                            ref={setRef}
+                            use:floating={{
+                              contextMenu: () => (
+                                <MessageContextMenu
+                                  file={video()}
+                                  gif={gif()}
+                                />
+                              ),
+                            }}
+                            playsinline
+                            loop
+                            muted
+                            autoplay
+                            style={{
+                              "aspect-ratio": `${video().width}/${video().height}`,
+                            }}
+                            src={video().url}
+                            onClick={(e) => e.stopPropagation()}
+                          />
+                        )}
+                      </Match>
+                      <Match when={gifImage()}>
+                        {(image) => (
+                          <Image
+                            ref={setRef}
+                            use:floating={{
+                              contextMenu: () => (
+                                <MessageContextMenu
+                                  file={image()}
+                                  gif={gif()}
+                                />
+                              ),
+                            }}
+                            style={{
+                              "aspect-ratio": `${image().width}/${image().height}`,
+                            }}
+                            src={image().url}
+                            onClick={(e) => e.stopPropagation()}
+                          />
+                        )}
+                      </Match>
+                    </Switch>
+                  )}
                 </Match>
               </Switch>
               <div />

@@ -75,7 +75,12 @@ export function UserMention(props: { userId: string; disabled?: boolean }) {
                 }
           }
         >
-          <Avatar size={16} src={user().avatar} fallback={user().username} />
+          <Avatar
+            shape="circle"
+            size={16}
+            src={user().avatar}
+            fallback={user().username}
+          />
           <ColouredText colour={user().colour!}>{user().username}</ColouredText>
         </div>
       </Match>
@@ -191,8 +196,8 @@ export const mention = cva({
     fontWeight: 600,
     borderRadius: "var(--borderRadius-lg)",
 
-    color: "var(--md-sys-color-on-primary-container)",
-    background: "var(--md-sys-color-primary-container)",
+    color: "var(--md-sys-color-on-primary-fixed)",
+    background: "var(--md-sys-color-primary-fixed-dim)",
   },
   variants: {
     isLink: {
@@ -208,8 +213,8 @@ export const mention = cva({
     },
     inEditor: {
       true: {
-        color: "var(--md-sys-color-on-primary)",
-        background: "var(--md-sys-color-primary)",
+        color: "var(--md-sys-color-on-primary-fixed)",
+        background: "var(--md-sys-color-primary-fixed-dim)",
 
         "& img": {
           width: "16px",

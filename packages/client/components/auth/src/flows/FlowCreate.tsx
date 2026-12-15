@@ -88,14 +88,8 @@ export default function FlowCreate() {
       ...(invite ? { invite } : {}),
     });
 
-    if (!config.features.email) {
-      await login(
-        {
-          email,
-          password,
-        },
-        modals,
-      );
+    if (!config.features.email_verification) {
+      await login({ email, password }, modals);
       navigate("/login/auth", { replace: true });
     } else {
       setFlowCheckEmail(email);
@@ -110,7 +104,7 @@ export default function FlowCreate() {
       >
         <Trans>Join DawnChat</Trans>
       </FlowTitle>
-      <Form onSubmit={create} captcha={config.features.captcha.key}>
+      <Form onSubmit={create} captcha={config.features.captcha.site_key}>
         <Fields
           fields={[
             // Stoat's privacy policy doesn't cover third party instances

@@ -78,11 +78,6 @@ export const DAWNCHAT_TRANSLATIONS_URL =
 
 
 
-export const DAWNCHAT_GIFBOX_INFO_URL = "https://gifbox.me/";
-export const DAWNCHAT_GIFBOX_URL = "https://gifbox.dawn-chat.com";
-export const GIFBOX_UPLOAD_URL = "https://gifbox.me/upload";
-
-
 
 
 export const DAWNCHAT_INVITE_SHORTENER_URL = "https://csinvite.net/dc/";
@@ -121,7 +116,6 @@ export const GIF_PROVIDER_ORIGINS = [
 ] as const;
 
 
-export const GIFBOX_ORIGIN = "https://gifbox.me";
 export const KLIPY_URL = "https://klipy.com";
 export const KLIPY_API_BASE_URL = "https://api.klipy.com/api/v1";
 

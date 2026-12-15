@@ -56,6 +56,13 @@ export class Device {
     typeof window !== "undefined" &&
     ("ontouchstart" in window || navigator.maxTouchPoints > 0);
 
+  /**
+   * Whether the primary pointer is coarse (touch), where double click is
+   * easy to trigger by accident
+   */
+  readonly hasCoarsePointer =
+    typeof window !== "undefined" && matchMedia("(pointer: coarse)").matches;
+
   private pMedia;
   private tMedia;
   private setLayout;

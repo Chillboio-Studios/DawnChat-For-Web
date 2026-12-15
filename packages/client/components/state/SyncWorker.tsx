@@ -31,23 +31,49 @@ export function SyncWorker() {
       () => lifecycle.state(),
       (newState) => {
         if (newState === State.Connected) {
-          state.sync.initialSync(client());
+          const c = client();
+          state.sync.initialSync(c);
 
-          client().events.addListener("event", handleEvent);
-          onCleanup(() => client().events.removeListener("event", handleEvent));
+          c.events.addListener("event", handleEvent);
+          onCleanup(() => c.events.removeListener("event", handleEvent));
         }
       },
     ),
   );
 
-  // sync LOCAL->REMOTE settings
+  // sync LOCAL->REMOTE settings, coalescing bursts of local changes into one
+  // trailing save (matching upstream's throttled sync worker)
+  let saveTimeout: ReturnType<typeof setTimeout> | undefined;
+
+  const flushSave = () => {
+    saveTimeout = undefined;
+    if (state.sync.shouldSync && lifecycle.state() === State.Connected) {
+      state.sync.save(client());
+    }
+  };
+
   createEffect(
     on(
       [() => state.sync.shouldSync, lifecycle.state],
-      ([shouldSync, newState]) =>
-        shouldSync && newState === State.Connected && state.sync.save(client()),
+      ([shouldSync, newState]) => {
+        if (
+          shouldSync &&
+          newState === State.Connected &&
+          saveTimeout === undefined
+        ) {
+          saveTimeout = setTimeout(flushSave, 250);
+        }
+        if (newState !== State.Connected && saveTimeout !== undefined) {
+          clearTimeout(saveTimeout);
+          saveTimeout = undefined;
+        }
+      },
     ),
   );
+
+  onCleanup(() => {
+    if (saveTimeout !== undefined) clearTimeout(saveTimeout);
+  });
 
   return null;
 }

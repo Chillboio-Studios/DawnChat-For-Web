@@ -2,12 +2,19 @@ import { useLingui } from "@lingui/solid/macro";
 
 import { Client } from "stoat.js";
 
+import { CONFIGURATION } from "@revolt/common";
 import { useModals } from "@revolt/modal";
 import { useState } from "@revolt/state";
 import { useSnackbar } from "@revolt/ui";
 
 import { IS_DEV, useClient } from ".";
 import { androidNative, isAndroidShell } from "../native/android";
+
+// The push worker is built to a stable, unhashed URL so that
+// registration.update() can actually pick up new code after deployments.
+// Scope goes in the path because Safari drops the query from saved registrations.
+const pwURL = `${CONFIGURATION.BASE_URL}pushWorker.js`;
+const pushScope = (userId: string) => `${pwURL}@${userId}/`;
 
 let unsubscribeFcmToken: (() => void) | undefined;
 
@@ -28,7 +35,7 @@ async function registerFcmToken(client: Client, token?: string | null) {
 }
 
 export function useNotifications() {
-  const { settings } = useState();
+  const { settings, auth } = useState();
   const { t } = useLingui();
   const getClient = useClient();
   const snackbar = useSnackbar();
@@ -47,7 +54,7 @@ export function useNotifications() {
     await killServiceWorkerSubscription(getClient());
   };
 
-  const notificationStateMismatch = (): boolean => {
+  const notificationStateMismatch = () => {
     const areNotificationsAllowed =
       settings.desktopNotificationsState === "allowed" ||
       settings.pushNotificationsState === "allowed";
@@ -59,6 +66,8 @@ export function useNotifications() {
   };
 
   const initNotifications = async () => {
+    if (navigator.serviceWorker) await clearOldWorkers();
+
     if (isAndroid) {
       settings.desktopNotificationsState = "unsupported";
 
@@ -113,12 +122,50 @@ export function useNotifications() {
       }
     } else if (
       settings.pushNotificationsState === "allowed" &&
-      supportsNotification &&
-      Notification.permission === "granted"
+      !(await getPushWorker(getClient()))
     ) {
-      await enablePushSubscription();
+      // Push is on but the worker is gone, so quietly subscribe again
+      await enablePushSubscription(true);
     }
   };
+
+  /**
+   * Update live workers, unregister dead workers, and migrate legacy scopes.
+   *
+   * Unproductive workers will not be tolerated in Soviet Russia.
+   */
+  async function clearOldWorkers() {
+    const scopes = auth
+      .getSessions()
+      .map((session) => pushScope(session.userId));
+    let migratedLegacyScope = false;
+
+    for (const worker of await navigator.serviceWorker.getRegistrations()) {
+      if (!worker.scope.includes("@")) continue;
+
+      const workerUrl = new URL(worker.scope);
+      if (scopes.includes(workerUrl.pathname)) {
+        // A failed update must not prevent the rest of notification setup.
+        worker.update().catch(() => {});
+      } else if (workerUrl.search) {
+        // Unregister legacy ?@ workers. They are re-created with path scopes
+        // the next time each saved account is used.
+        await worker.unregister();
+        migratedLegacyScope = true;
+      } else {
+        console.warn(`[push] Unregistered dead worker at ${worker.scope}`);
+        await worker.unregister();
+      }
+    }
+
+    if (migratedLegacyScope && auth.hasMultiSession()) {
+      snackbar.show({
+        message: t`Push worker updated! Be sure to quick-switch to each of your saved accounts at least once to automatically re-enable push notifications.`,
+        closeable: true,
+        autoCloseDelay: 0,
+      });
+    }
+  }
 
   const toggleNotificationPermission = async (modalOnDeny?: boolean) => {
     if (settings.desktopNotificationsState !== "allowed") {
@@ -132,7 +179,7 @@ export function useNotifications() {
     }
   };
 
-  const enablePushSubscription = async () => {
+  const enablePushSubscription = async (repair = false) => {
     settings.pushNotificationsState = "allowed";
     try {
       if (isAndroid) {
@@ -145,7 +192,8 @@ export function useNotifications() {
       snackbar.show({
         message: t`Failed to enable push notifications. Please try again later.`,
       });
-      settings.pushNotificationsState = "default";
+      // Leave it on after a failed repair so the next launch tries again
+      if (!repair) settings.pushNotificationsState = "default";
     }
   };
 
@@ -197,18 +245,44 @@ async function setUpServiceWorkerSubscription(client: Client) {
     return;
   }
 
-  if (!client.configured() || !client.configuration) {
+  if (!client.ready() || !client.user) {
     throw "Client not configured";
   }
 
-  const registration = await navigator.serviceWorker.getRegistration(
-    import.meta.env.BASE_URL ?? undefined,
-  );
-  if (!registration) {
-    throw "Failed to get service worker";
+  const worker = await navigator.serviceWorker.register(pwURL, {
+    scope: pushScope(client.user.id),
+    // The bundled worker is a classic IIFE script. Keeping this classic
+    // preserves support in browsers without module-service-worker support.
+    type: "classic",
+  });
+
+  if (!worker) {
+    throw "Failed to add push worker";
   }
 
-  let subscription = await registration.pushManager.getSubscription();
+  if (!worker.active)
+    await new Promise<void>((resolve, reject) => {
+      const serviceWorker = (worker.installing || worker.waiting)!;
+      serviceWorker.addEventListener("statechange", () => {
+        if (serviceWorker.state === "activated") resolve();
+        if (serviceWorker.state === "redundant")
+          reject("Failed to activate push worker");
+      });
+    });
+
+  // DawnChat previously subscribed through the application service worker.
+  // Drop that browser-side subscription when migrating to the per-user worker;
+  // subscribing below replaces the server-side session subscription regardless.
+  const applicationWorker = await navigator.serviceWorker.getRegistration(
+    import.meta.env.BASE_URL ?? undefined,
+  );
+  if (applicationWorker && applicationWorker.scope !== worker.scope) {
+    await (
+      await applicationWorker.pushManager.getSubscription()
+    )?.unsubscribe();
+  }
+
+  let subscription = await worker.pushManager.getSubscription();
   if (subscription) {
     const applicationServerKey = subscription.options.applicationServerKey;
     const savedKey =
@@ -221,7 +295,7 @@ async function setUpServiceWorkerSubscription(client: Client) {
       !savedKey ||
       savedKey !==
         arrayBufferToBase64URL(
-          base64URLToArrayBuffer(client.configuration.vapid),
+          base64URLToArrayBuffer(client.configuration!.push.vapid_public_key),
         )
     ) {
       await subscription.unsubscribe();
@@ -229,9 +303,11 @@ async function setUpServiceWorkerSubscription(client: Client) {
     }
   }
 
-  subscription ??= await registration.pushManager.subscribe({
+  subscription ??= await worker.pushManager.subscribe({
     userVisibleOnly: true,
-    applicationServerKey: base64URLToArrayBuffer(client.configuration.vapid),
+    applicationServerKey: base64URLToArrayBuffer(
+      client.configuration!.push.vapid_public_key,
+    ),
   });
 
   await client.api.post("/push/subscribe", {
@@ -267,6 +343,16 @@ function base64URLToArrayBuffer(value: string): ArrayBuffer {
   return buffer;
 }
 
+async function getPushWorker(client: Client) {
+  const scope = client.user && pushScope(client.user.id);
+  if (!scope) return;
+  const worker = await navigator.serviceWorker.getRegistration(scope);
+  if (!worker) return;
+  const url = new URL(worker.scope);
+  // Check if scope *actually* matches, because root worker may be returned
+  if (url.pathname + url.search === scope) return worker;
+}
+
 /** Exported for the client controller. Don't use this unless you have to. */
 export async function killServiceWorkerSubscription(
   client: Client,
@@ -282,12 +368,11 @@ export async function killServiceWorkerSubscription(
     return;
   }
 
-  const registration = await navigator.serviceWorker.getRegistration(
-    import.meta.env.BASE_URL ?? undefined,
-  );
-  if (!registration) return;
-  const subscription = await registration.pushManager.getSubscription();
-  if (await subscription?.unsubscribe()) {
-    if (!loggingOut) await client.api.post("/push/unsubscribe");
-  }
+  const worker = await getPushWorker(client);
+  if (!worker) return;
+
+  const subscription = await worker.pushManager.getSubscription();
+  const unsubscribed = await subscription?.unsubscribe();
+  await worker.unregister();
+  if (unsubscribed && !loggingOut) await client.api.post("/push/unsubscribe");
 }

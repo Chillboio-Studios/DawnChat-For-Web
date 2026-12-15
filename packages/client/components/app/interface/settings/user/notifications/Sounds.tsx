@@ -45,7 +45,10 @@ export default function Sounds() {
                   },
                 }}
               >
-                <MdVolumeUp {...iconSize(18)} />
+                <MdVolumeUp
+                  {...iconSize(18)}
+                  fill="var(--md-sys-color-on-secondary-container)"
+                />
               </IconButton>
             </Content>
           </CategoryButton>
@@ -65,7 +68,10 @@ export default function Sounds() {
                   },
                 }}
               >
-                <MdVolumeUp {...iconSize(18)} />
+                <MdVolumeUp
+                  {...iconSize(18)}
+                  fill="var(--md-sys-color-on-secondary-container)"
+                />
               </IconButton>
             </Content>
           </CategoryButton>
@@ -85,7 +91,10 @@ export default function Sounds() {
                   },
                 }}
               >
-                <MdVolumeUp {...iconSize(18)} />
+                <MdVolumeUp
+                  {...iconSize(18)}
+                  fill="var(--md-sys-color-on-secondary-container)"
+                />
               </IconButton>
             </Content>
           </CategoryButton>
@@ -105,7 +114,10 @@ export default function Sounds() {
                   },
                 }}
               >
-                <MdVolumeUp {...iconSize(18)} />
+                <MdVolumeUp
+                  {...iconSize(18)}
+                  fill="var(--md-sys-color-on-secondary-container)"
+                />
               </IconButton>
             </Content>
           </CategoryButton>
@@ -125,7 +137,10 @@ export default function Sounds() {
                   },
                 }}
               >
-                <MdVolumeUp {...iconSize(18)} />
+                <MdVolumeUp
+                  {...iconSize(18)}
+                  fill="var(--md-sys-color-on-secondary-container)"
+                />
               </IconButton>
             </Content>
           </CategoryButton>
@@ -155,7 +170,10 @@ export default function Sounds() {
                   },
                 }}
               >
-                <MdVolumeUp {...iconSize(18)} />
+                <MdVolumeUp
+                  {...iconSize(18)}
+                  fill="var(--md-sys-color-on-secondary-container)"
+                />
               </IconButton>
             </Content>
           </CategoryButton>
@@ -177,7 +195,10 @@ export default function Sounds() {
                   },
                 }}
               >
-                <MdVolumeUp {...iconSize(18)} />
+                <MdVolumeUp
+                  {...iconSize(18)}
+                  fill="var(--md-sys-color-on-secondary-container)"
+                />
               </IconButton>
             </Content>
           </CategoryButton>
@@ -197,7 +218,10 @@ export default function Sounds() {
                   },
                 }}
               >
-                <MdVolumeUp {...iconSize(18)} />
+                <MdVolumeUp
+                  {...iconSize(18)}
+                  fill="var(--md-sys-color-on-secondary-container)"
+                />
               </IconButton>
             </Content>
           </CategoryButton>
@@ -217,7 +241,10 @@ export default function Sounds() {
                   },
                 }}
               >
-                <MdVolumeUp {...iconSize(18)} />
+                <MdVolumeUp
+                  {...iconSize(18)}
+                  fill="var(--md-sys-color-on-secondary-container)"
+                />
               </IconButton>
             </Content>
           </CategoryButton>

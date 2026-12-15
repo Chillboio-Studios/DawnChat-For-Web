@@ -5,6 +5,7 @@ import {
   createEffect,
   createSignal,
   JSX,
+  on,
   Show,
   Setter,
   untrack,
@@ -32,7 +33,6 @@ import { SoundController, useClient, useSound } from "@revolt/client";
 import { useInstance } from "@revolt/instance";
 import { ModalController, useModals } from "@revolt/modal";
 import { useState } from "@revolt/state";
-import { userInformation } from "@revolt/markdown/users";
 import {
   NoiseSuppresionState,
   ScreenShareQualityName,
@@ -49,6 +49,7 @@ import {
 import { InRoom } from "./components/InRoom";
 import { AndroidNativeAudioManager } from "./components/AndroidNativeMedia";
 import { RoomAudioManager } from "./components/RoomAudioManager";
+import { VoiceKeybinds } from "./components/VoiceKeybinds";
 import { VoiceProcessor } from "./VoiceProcessor";
 
 type State =
@@ -68,7 +69,7 @@ type ScreenShareQuality = Required<
   encoding: VideoEncoding;
 };
 
-class Voice {
+export class Voice {
   #settings: VoiceSettings;
   #client: Accessor<Client>;
 
@@ -103,6 +104,22 @@ class Voice {
   showBar: Accessor<boolean>;
   #setShowBar: Setter<boolean>;
 
+  /**
+   * Push to talk is held, or was let go less than the release delay ago
+   */
+  pushToTalkActive: Accessor<boolean>;
+  #setPushToTalkActive: Setter<boolean>;
+  #pushToTalkTimer?: ReturnType<typeof setTimeout>;
+
+  /**
+   * Push to mute is held, only does anything in voice activity
+   */
+  pushToMuteActive: Accessor<boolean>;
+  #setPushToMuteActive: Setter<boolean>;
+
+  // queue mic changes so a quick press and release can't overlap
+  #micSync: Promise<void> = Promise.resolve();
+
   private sound: SoundController;
   private device: Device;
 
@@ -114,6 +131,7 @@ class Voice {
   #androidNativeActive: Accessor<boolean>;
   #setAndroidNativeActive: Setter<boolean>;
   private androidVoiceUnsubscribers: Array<() => void> = [];
+  private androidConnectToken?: object;
   private androidScreenShareTrack?: LocalVideoTrack;
   private androidScreenShareCleanup?: () => void;
   private voiceProcessor?: VoiceProcessor;
@@ -177,6 +195,14 @@ class Voice {
     this.showBar = showBar;
     this.#setShowBar = setShowBar;
 
+    const [pushToTalkActive, setPushToTalkActive] = createSignal(false);
+    this.pushToTalkActive = pushToTalkActive;
+    this.#setPushToTalkActive = setPushToTalkActive;
+
+    const [pushToMuteActive, setPushToMuteActive] = createSignal(false);
+    this.pushToMuteActive = pushToMuteActive;
+    this.#setPushToMuteActive = setPushToMuteActive;
+
     const inst = useInstance();
     this.config = inst.config;
     this.limits = inst.limits;
@@ -190,8 +216,8 @@ class Voice {
 
   private probeNode() {
     return Promise.any(
-      this.config.features.livekit.nodes.map(async (node) => {
-        return fetch(node.public_url.replace("wss", "https")).then(() => {
+      this.config.services.voice.nodes.map(async (node) => {
+        return fetch(node.url.replace("wss", "https")).then(() => {
           return node.name;
         });
       }),
@@ -260,6 +286,15 @@ class Voice {
         restartTrack();
       }
     });
+
+    // switching input mode mid call
+    createEffect(
+      on(
+        () => getSettings().inputMode,
+        () => this.syncMicrophone(),
+        { defer: true },
+      ),
+    );
   }
 
   private async updateAndroidOutputRoute() {
@@ -322,7 +357,8 @@ class Voice {
         { source: Track.Source.Camera, withPlaceholder: true },
         { source: Track.Source.ScreenShare, withPlaceholder: false },
       ],
-      { room, onlySubscribed: false },
+      // use the new room instead of the old room
+      { room: () => room, onlySubscribed: false },
     );
 
     batch(() => {
@@ -334,13 +370,10 @@ class Voice {
     });
 
     room.addListener("connected", () => {
+      if (this.room() !== room) return;
       this.#setState("CONNECTED");
-      if (this.speakingPermission)
-        room.localParticipant
-          .setMicrophoneEnabled(this.#settings.micOn)
-          .then((track) => {
-            this.#settings.micOn = track != null;
-          });
+      // through the mic queue, so muting while the mic is still starting sticks
+      this.syncMicrophone();
       for (const p of room.remoteParticipants.values()) {
         const screenShareTrack = p.getTrackPublication(
           Track.Source.ScreenShare,
@@ -353,6 +386,7 @@ class Voice {
     });
 
     room.addListener("disconnected", (reason) => {
+      if (this.room() !== room) return;
       this.#setState("DISCONNECTED");
       console.error("[rtc] LiveKit room disconnected", reason);
       if (isAndroidShell() && window.native?.android) {
@@ -403,16 +437,28 @@ class Voice {
       }
     });
 
+    // Another connect() or disconnect() may run while this one is waiting,
+    // e.g. when quickly switching channels. Stop as soon as this room is no
+    // longer the current one, so it can't stay connected in the background.
+    const isCurrent = () => this.room() === room;
+
     // Gather latency
     const selected = await this.probeNode();
+    if (!isCurrent()) return;
 
     if (!auth) {
       auth = await channel.joinCall(selected);
+      if (!isCurrent()) return;
     }
 
-    await room.connect(auth.url, auth.token, {
-      autoSubscribe: false,
-    });
+    try {
+      await room.connect(auth.url, auth.token, {
+        autoSubscribe: false,
+      });
+    } finally {
+      // disconnect() may have been called while connecting
+      if (!isCurrent()) room.disconnect();
+    }
   }
 
   private async connectAndroidVoice(
@@ -432,6 +478,13 @@ class Voice {
       this.#setAndroidParticipants([]);
     });
     this.#setAndroidNativeActive(true);
+
+    // Unlike a browser LiveKit room there is only one global native voice
+    // object. Use a per-connect token to stop stale async continuations when
+    // the user switches channels or disconnects before this finishes.
+    const connectToken = {};
+    this.androidConnectToken = connectToken;
+    const isCurrent = () => this.androidConnectToken === connectToken;
 
     this.androidVoiceUnsubscribers.push(
       android.on("voice.state", (payload) => {
@@ -468,6 +521,7 @@ class Voice {
           });
         }
 
+        const wasConnected = this.state() === "CONNECTED";
         batch(() => {
           this.#setAndroidParticipants(participants);
           this.#setState(
@@ -480,18 +534,25 @@ class Voice {
                   : "DISCONNECTED",
           );
           this.#setVideo(
-            participants.some((participant) => participant.identity === state.localIdentity && participant.cameraEnabled),
+            participants.some(
+              (participant) =>
+                participant.identity === state.localIdentity &&
+                participant.cameraEnabled,
+            ),
           );
           this.#setScreenshare(
-            participants.some((participant) => participant.identity === state.localIdentity && participant.screenShareEnabled),
+            participants.some(
+              (participant) =>
+                participant.identity === state.localIdentity &&
+                participant.screenShareEnabled,
+            ),
           );
         });
-        const localParticipant = participants.find(
-          (participant) => participant.identity === state.localIdentity,
-        );
-        if (localParticipant) {
-          this.#settings.micOn = localParticipant.microphoneEnabled;
-        }
+
+        // Settings or the input mode may have changed while the native room
+        // was still connecting; match the browser room's connected handler.
+        if (state.state === "connected" && !wasConnected)
+          void this.syncMicrophone();
       }),
       android.on("voice.error", (payload) => {
         console.error("[rtc] native LiveKit error", payload);
@@ -535,9 +596,15 @@ class Voice {
       const videoResolution = this.limits().video_resolution;
       const videoAspectRatio = this.limits().video_aspect_ratio;
       const selected = await this.probeNode();
-      if (!auth) auth = await channel.joinCall(selected);
+      if (!isCurrent()) return;
+
+      if (!auth) {
+        auth = await channel.joinCall(selected);
+        if (!isCurrent()) return;
+      }
+
       const connected = await nativeVoice.connect(auth.url, auth.token, {
-        micOn: this.speakingPermission && this.#settings.micOn,
+        micOn: this.speakingPermission && this.transmitting(),
         deafen: this.#settings.deafen,
         echoCancellation: this.#settings.echoCancellation,
         noiseSuppression: this.#settings.noiseSupression !== "disabled",
@@ -551,9 +618,19 @@ class Voice {
         screenShareQuality: this.#settings.screenShareQuality,
         screenShareAudio: this.#settings.screenShareAudio,
       });
+      if (!isCurrent()) {
+        // If the user left rather than switched to another connection, the
+        // disconnect requested while connect() was in flight may have lost
+        // the race. Make sure this stale room does not keep running.
+        if (connected && this.androidConnectToken === undefined)
+          void nativeVoice.disconnect();
+        return;
+      }
       if (!connected) throw new Error("Native LiveKit connection failed");
       this.sound.playSound("userJoinVoice");
     } catch (error) {
+      if (!isCurrent()) return;
+      this.androidConnectToken = undefined;
       this.#setAndroidNativeActive(false);
       this.androidVoiceUnsubscribers.forEach((unsubscribe) => unsubscribe());
       this.androidVoiceUnsubscribers = [];
@@ -564,8 +641,12 @@ class Voice {
 
   disconnect() {
     this.device.releaseWakeLock();
+    clearTimeout(this.#pushToTalkTimer);
+    this.#setPushToTalkActive(false);
+    this.#setPushToMuteActive(false);
 
     if (this.#androidNativeActive()) {
+      this.androidConnectToken = undefined;
       this.#setAndroidNativeActive(false);
       this.androidVoiceUnsubscribers.forEach((unsubscribe) => unsubscribe());
       this.androidVoiceUnsubscribers = [];
@@ -612,35 +693,23 @@ class Voice {
     try {
       if (this.#androidNativeActive()) {
         const nextDeafened = !this.#settings.deafen;
-        if (nextDeafened) {
-          await window.native.android?.voice?.setMicrophoneEnabled(false);
-        } else if (this.#settings.micOn || fromMute) {
-          await window.native.android?.voice?.setMicrophoneEnabled(true);
-          this.#settings.micOn = true;
-        }
-        await window.native.android?.voice?.setDeafened(nextDeafened);
         this.#settings.deafen = nextDeafened;
-        if (fromMute) this.#settings.micOn = !nextDeafened;
+        if (fromMute) this.#settings.micOn = true;
+        const deafened =
+          window.native.android?.voice?.setDeafened(nextDeafened);
         this.sound.playSound(nextDeafened ? "deafen" : "undeafen");
+        await Promise.all([deafened, this.syncMicrophone()]);
         return;
       }
 
       const room = this.room();
       if (!room) throw "invalid state";
-      await room.localParticipant.setMicrophoneEnabled(
-        (this.#settings.micOn || !!fromMute) &&
-          !room.localParticipant.isMicrophoneEnabled,
-      );
 
+      // flip the saved state and let the mic queue catch up
       this.#settings.deafen = !this.#settings.deafen;
-      if (fromMute) {
-        this.#settings.micOn = room.localParticipant.isMicrophoneEnabled;
-      }
-      if (this.#settings.deafen) {
-        this.sound.playSound("deafen");
-      } else {
-        this.sound.playSound("undeafen");
-      }
+      if (fromMute) this.#settings.micOn = true;
+      this.sound.playSound(this.#settings.deafen ? "deafen" : "undeafen");
+      await this.syncMicrophone();
     } catch (e) {
       this.onErr(e);
     }
@@ -654,30 +723,114 @@ class Voice {
 
     try {
       if (this.#androidNativeActive()) {
-        const enabled = !this.#settings.micOn;
-        const updated = await window.native.android?.voice?.setMicrophoneEnabled(enabled);
-        if (!updated) return;
-        this.#settings.micOn = enabled;
-        this.sound.playSound(enabled ? "unmute" : "mute");
+        this.#settings.micOn = !this.#settings.micOn;
+        this.sound.playSound(this.#settings.micOn ? "unmute" : "mute");
+        await this.syncMicrophone();
         return;
       }
 
       const room = this.room();
       if (!room) throw "invalid state";
-      await room.localParticipant.setMicrophoneEnabled(
-        !room.localParticipant.isMicrophoneEnabled,
-      );
 
-      this.#settings.micOn = room.localParticipant.isMicrophoneEnabled;
-
-      if (this.#settings.micOn) {
-        this.sound.playSound("unmute");
-      } else {
-        this.sound.playSound("mute");
-      }
+      // flip the saved state and let the mic queue catch up, so a toggle right
+      // after letting go of a key can't read a mic that's still changing
+      this.#settings.micOn = !this.#settings.micOn;
+      this.sound.playSound(this.#settings.micOn ? "unmute" : "mute");
+      await this.syncMicrophone();
     } catch (e) {
       this.onErr(e);
     }
+  }
+
+  /**
+   * Whether push to talk is the input mode
+   */
+  pushToTalk() {
+    return this.#settings.inputMode === "push_to_talk";
+  }
+
+  /**
+   * Whether the held keys currently allow sending audio
+   */
+  private keysAllowMic() {
+    return this.pushToTalk()
+      ? this.pushToTalkActive()
+      : !this.pushToMuteActive();
+  }
+
+  /**
+   * Whether we're actually sending mic audio right now
+   */
+  transmitting() {
+    return this.microphone() && this.keysAllowMic();
+  }
+
+  /**
+   * Push to talk key went down or up. Doesn't care where the key came from,
+   * so a desktop global shortcut can call this the same way.
+   * @param held Whether it's held
+   */
+  setPushToTalk(held: boolean) {
+    clearTimeout(this.#pushToTalkTimer);
+
+    if (held) {
+      if (!this.pushToTalk()) return;
+      this.#setPushToTalkActive(true);
+      void this.syncMicrophone();
+    } else if (this.pushToTalkActive()) {
+      // short delay so the end of what you said doesn't get cut off
+      this.#pushToTalkTimer = setTimeout(() => {
+        this.#setPushToTalkActive(false);
+        void this.syncMicrophone();
+      }, this.#settings.pushToTalkReleaseDelay ?? 200);
+    }
+  }
+
+  /**
+   * Push to mute key went down or up, only does anything in voice activity
+   * @param held Whether it's held
+   */
+  setPushToMute(held: boolean) {
+    if (held && this.pushToTalk()) return;
+    if (this.pushToMuteActive() === held) return;
+
+    this.#setPushToMuteActive(held);
+    void this.syncMicrophone();
+  }
+
+  /**
+   * Turn the mic on or off to match mute, deafen and the held keys,
+   * without touching the saved mic state
+   */
+  private syncMicrophone() {
+    return (this.#micSync = this.#micSync
+      .then(async () => {
+        if (this.state() !== "CONNECTED" || !this.speakingPermission) return;
+
+        const enabled = this.transmitting();
+
+        if (this.#androidNativeActive()) {
+          const updated =
+            await window.native.android?.voice?.setMicrophoneEnabled(enabled);
+          if (updated === false && enabled) this.#settings.micOn = false;
+          return;
+        }
+
+        const room = this.room();
+        if (!room) return;
+
+        if (room.localParticipant.isMicrophoneEnabled !== enabled) {
+          try {
+            await room.localParticipant.setMicrophoneEnabled(enabled);
+          } catch (e) {
+            // couldn't turn it on (e.g. no permission), so show it muted and
+            // let the next click try again
+            if (enabled) this.#settings.micOn = false;
+            throw e;
+          }
+        }
+      })
+      .catch((e) => this.onErr(e)));
   }
 
   async toggleCamera() {
@@ -1217,6 +1370,7 @@ export function VoiceContext(props: { children: JSX.Element }) {
         <VoiceCallCardContext>{props.children}</VoiceCallCardContext>
         <AndroidNativeAudioManager />
         <InRoom>
+          <VoiceKeybinds />
           <Show when={!voice.isAndroidNativeActive}>
             <RoomAudioManager />
           </Show>

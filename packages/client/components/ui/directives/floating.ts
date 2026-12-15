@@ -6,7 +6,10 @@ import {
   createSignal,
   on,
   onCleanup,
+  untrack,
 } from "solid-js";
+
+import { addLongPressListener } from "./longPress";
 
 type Props = JSX.Directives["floating"] & object;
 
@@ -25,10 +28,19 @@ export { floatingElements };
 
 /**
  * Register a new floating element
+ * Must be called inside a reactive owner, it is tracked until disposed
  * @param element element
  */
 export function registerFloatingElement(element: FloatingElement) {
-  setFloatingElements((elements) => [...elements, element]);
+  createEffect(() => {
+    if (!element.show()) return;
+
+    untrack(() => {
+      if (!floatingElements().includes(element)) {
+        setFloatingElements((elements) => [...elements, element]);
+      }
+    });
+  });
 }
 
 /**
@@ -36,9 +48,26 @@ export function registerFloatingElement(element: FloatingElement) {
  * @param element DOM Element
  */
 export function unregisterFloatingElement(element: HTMLElement) {
+  if (!untrack(floatingElements).some((entry) => entry.element === element)) {
+    return;
+  }
+
+  const removed: FloatingElement[] = [];
   setFloatingElements((elements) =>
-    elements.filter((entry) => entry.element !== element),
+    elements.filter((entry) => {
+      if (entry.element !== element) return true;
+      removed.push(entry);
+      return false;
+    }),
   );
+
+  // SolidJS <For> can keep stale snapshots of this list, so empty it out to make sure it no longer pins the detached elements
+  for (const entry of removed) {
+    entry.config = () => ({}) as Props;
+    entry.show = () => undefined;
+    entry.hide = () => {};
+    entry.element = null!;
+  }
 }
 
 /**
@@ -127,30 +156,67 @@ export function floating(element: HTMLElement, accessor: Accessor<Props>) {
     trigger("contextMenu");
   }
 
-  let isTouching = false,
-    tTmr: NodeJS.Timeout | undefined;
-
   /**
-   * Handle mouse entering
+   * Handle pointer entering
+   *
+   * Touch is ignored, iOS sends a compatibility mouseenter after a tap
+   * that never gets a matching mouseleave, leaving the tooltip stuck open
    */
-  function onMouseEnter() {
-    if (!isTouching) trigger("tooltip", true);
+  function onPointerEnter(event: PointerEvent) {
+    if (event.pointerType !== "touch") trigger("tooltip", true);
   }
 
   /**
-   * Handle mouse leaving
+   * Handle pointer leaving
    */
-  function onMouseLeave() {
+  function onPointerLeave(event: PointerEvent) {
+    // Touch leaves on lift, long press tooltips stay until the next tap instead
+    if (event.pointerType !== "touch") trigger("tooltip", false);
+  }
+
+  let touchActive = false;
+
+  function onTouchDown(event: PointerEvent) {
+    if (event.pointerType === "touch") touchActive = true;
+  }
+
+  function onTouchEnd() {
+    touchActive = false;
+  }
+
+  /**
+   * Show the tooltip from a long press and hide it on the next tap anywhere
+   */
+  function showFromLongPress() {
+    trigger("tooltip", true);
+    document.addEventListener("pointerdown", dismissLongPress, true);
+  }
+
+  function dismissLongPress() {
     trigger("tooltip", false);
+    document.removeEventListener("pointerdown", dismissLongPress, true);
   }
 
-  function onTouch() {
-    isTouching = true;
-    clearTimeout(tTmr);
-    tTmr = setTimeout(() => {
-      isTouching = false;
-      tTmr = undefined;
-    }, 100);
+  /**
+   * Android fires a native contextmenu on long press, keep it from reaching the parent
+   */
+  function onTouchContextMenu(event: Event) {
+    const fromTouch =
+      touchActive || (event as PointerEvent).pointerType === "touch";
+    if (!fromTouch) return;
+
+    event.preventDefault();
+    event.stopPropagation();
+    showFromLongPress();
+  }
+
+  /**
+   * iOS long presses reach the parent as a long-press event, keep it from
+   * opening the parent's context menu
+   */
+  function onLibraryLongPress(event: Event) {
+    event.stopPropagation();
+    showFromLongPress();
   }
 
   createEffect(
@@ -178,17 +244,35 @@ export function floating(element: HTMLElement, accessor: Accessor<Props>) {
               ? tooltip.content
               : tooltip!.aria!;
 
-          element.addEventListener("mouseenter", onMouseEnter);
-          element.addEventListener("mouseleave", onMouseLeave);
-          element.addEventListener("touchstart", onTouch);
-          element.addEventListener("touchend", onTouch);
+          element.addEventListener("pointerenter", onPointerEnter);
+          element.addEventListener("pointerleave", onPointerLeave);
 
           onCleanup(() => {
-            element.removeEventListener("mouseenter", onMouseEnter);
-            element.removeEventListener("mouseleave", onMouseLeave);
-            element.removeEventListener("touchstart", onTouch);
-            element.removeEventListener("touchend", onTouch);
+            element.removeEventListener("pointerenter", onPointerEnter);
+            element.removeEventListener("pointerleave", onPointerLeave);
           });
+
+          if (tooltip.longPress) {
+            element.addEventListener("pointerdown", onTouchDown);
+            element.addEventListener("pointerup", onTouchEnd);
+            element.addEventListener("pointercancel", onTouchEnd);
+            element.addEventListener("contextmenu", onTouchContextMenu);
+            element.addEventListener("long-press", onLibraryLongPress);
+            onCleanup(addLongPressListener(element, showFromLongPress));
+
+            onCleanup(() => {
+              element.removeEventListener("pointerdown", onTouchDown);
+              element.removeEventListener("pointerup", onTouchEnd);
+              element.removeEventListener("pointercancel", onTouchEnd);
+              element.removeEventListener("contextmenu", onTouchContextMenu);
+              element.removeEventListener("long-press", onLibraryLongPress);
+              document.removeEventListener(
+                "pointerdown",
+                dismissLongPress,
+                true,
+              );
+            });
+          }
         }
       },
     ),

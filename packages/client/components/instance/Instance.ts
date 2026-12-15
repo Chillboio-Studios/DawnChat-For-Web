@@ -3,7 +3,7 @@ import { Accessor, createMemo, createSignal } from "solid-js";
 
 import { CONFIGURATION } from "@revolt/common";
 import { AppConfig, STOAT_HOST } from "@revolt/common/lib/env";
-import { DAWNCHAT_GIFBOX_URL } from "@revolt/common/lib/links";
+import { gifboxServiceUrl } from "@revolt/common/lib/gifbox";
 import { Client, UserLimits } from "stoat.js";
 
 import { DefaultHost } from ".";
@@ -20,7 +20,7 @@ export default class Instance {
   readonly apiUrl: string;
   readonly mediaUrl: string;
   readonly proxyUrl: string;
-  readonly gifboxUrl: string;
+  readonly gifboxUrl?: string;
 
   #cli;
   #setCli;
@@ -42,10 +42,9 @@ export default class Instance {
 
     //Endpoints
     this.apiUrl = appCfg.api;
-    this.mediaUrl = apiCfg.features.autumn.url;
-    this.proxyUrl = apiCfg.features.january.url;
-    //TODO Gifbox URL from backend
-    this.gifboxUrl = CONFIGURATION.DEV_GIFBOX_URL || DAWNCHAT_GIFBOX_URL;
+    this.mediaUrl = apiCfg.services.files.url;
+    this.proxyUrl = apiCfg.services.proxy.url;
+    this.gifboxUrl = CONFIGURATION.DEV_GIFBOX_URL || gifboxServiceUrl(apiCfg);
 
     //Features
     this.config = apiCfg;
@@ -105,9 +104,7 @@ export default class Instance {
       return this.client;
     }
 
-    this.client.events.removeAllListeners();
-    this.client.removeAllListeners();
-    this.client.events.disconnect();
+    this.client.dispose();
 
     this.#setCli(_newClient(this.apiUrl));
     return this.client;
@@ -125,11 +122,12 @@ export function _newClient(apiUrl: string) {
   //Init client with env overrides
   cli.initConfig((config) => {
     if (cli.options.baseURL === CONFIGURATION.DEFAULT_API_URL) {
-      if (CONFIGURATION.DEV_WS_URL) config.ws = CONFIGURATION.DEV_WS_URL;
+      if (CONFIGURATION.DEV_WS_URL)
+        config.instance.ws = CONFIGURATION.DEV_WS_URL;
       if (CONFIGURATION.DEV_MEDIA_URL)
-        config.features.autumn.url = CONFIGURATION.DEV_MEDIA_URL;
+        config.services.files.url = CONFIGURATION.DEV_MEDIA_URL;
       if (CONFIGURATION.DEV_PROXY_URL)
-        config.features.january.url = CONFIGURATION.DEV_PROXY_URL;
+        config.services.proxy.url = CONFIGURATION.DEV_PROXY_URL;
     }
   });
 

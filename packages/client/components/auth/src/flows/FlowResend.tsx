@@ -43,7 +43,7 @@ export default function FlowResend() {
       >
         <Trans>Resend verification</Trans>
       </FlowTitle>
-      <Form onSubmit={resend} captcha={config.features.captcha.key}>
+      <Form onSubmit={resend} captcha={config.features.captcha.site_key}>
         <Fields fields={["email"]} />
         <Button type="submit" size="md">
           <Trans>Resend</Trans>

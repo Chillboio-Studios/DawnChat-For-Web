@@ -22,6 +22,7 @@ import { useState } from "@revolt/state";
 import { LAYOUT_SECTIONS } from "@revolt/state/stores/Layout";
 import { LoadingScreen } from "@revolt/ui";
 
+import { Keybind, KeybindAction } from "@revolt/keybinds";
 import { SlideDrawer } from "../components/ui/components/navigation/SlideDrawer";
 import { Sidebar } from "./interface/Sidebar";
 
@@ -31,8 +32,8 @@ import { Sidebar } from "./interface/Sidebar";
 const Interface = (props: { children: JSX.Element }) => {
   const state = useState();
   const client = useClient();
-  const { openModal } = useModals();
-  const { isLoggedIn, lifecycle } = useClientLifecycle();
+  const { openModal, modals, remove } = useModals();
+  const { isLoggedIn, isSwapping, lifecycle } = useClientLifecycle();
   const { pathname } = useLocation();
 
   useBeforeLeave((e) => {
@@ -47,9 +48,8 @@ const Interface = (props: { children: JSX.Element }) => {
   });
 
   createEffect(() => {
-    if (!isLoggedIn()) {
-      state.layout.setNextPath(pathname);
-      console.debug("WAITING... currently", lifecycle.state());
+    if (!isLoggedIn() && !isSwapping()) {
+      state.auth.setNextPath(pathname);
     }
   });
 
@@ -96,6 +96,21 @@ const Interface = (props: { children: JSX.Element }) => {
             <Navigate href="/login" />
           </Match>
           <Match when={lifecycle.loadedOnce()}>
+            <Keybind
+              keybind={KeybindAction.QUICK_SWITCH}
+              onPressed={() => {
+                const top = [...modals].reverse().find((m) => m.show);
+                if (top?.props.type === "quick_switch") {
+                  remove(top.id);
+                  return;
+                }
+                if (
+                  !modals.some((m) => m.show && m.props.type === "quick_switch")
+                ) {
+                  openModal({ type: "quick_switch" });
+                }
+              }}
+            />
             <Layout
               disconnected={isDisconnected()}
               style={{ "flex-grow": 1, "min-height": 0 }}

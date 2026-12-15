@@ -20,6 +20,7 @@ import {
 } from "@revolt/app/menus/ContextMenu";
 import { useClientLifecycle } from "@revolt/client";
 import { State } from "@revolt/client/Controller";
+import { useModals } from "@revolt/modal";
 import { A, useLocation } from "@revolt/routing";
 import { useState } from "@revolt/state";
 import {
@@ -120,17 +121,24 @@ const Brand = styled("div", {
   variants: {
     mobile: {
       true: {
-        display: "none",
+        display: "flex",
+        alignItems: "center",
+        gap: "14px",
+        width: "auto",
+        marginBlockEnd: 0,
 
-        "@media (max-width: 900px)": {
-          display: "block",
-          width: "116px",
-          marginBlockEnd: 0,
-          color: "var(--md-sys-color-on-surface)",
-        },
+        "& svg": {
+          display: "none",
 
-        "@media (max-width: 460px)": {
-          width: "102px",
+          "@media (max-width: 900px)": {
+            display: "block",
+            width: "116px",
+            color: "var(--md-sys-color-on-surface)",
+          },
+
+          "@media (max-width: 460px)": {
+            width: "102px",
+          },
         },
       },
     },
@@ -165,11 +173,7 @@ const Topbar = styled("header", {
     display: "flex",
     alignItems: "center",
     minHeight: "48px",
-    justifyContent: "flex-end",
-
-    "@media (max-width: 900px)": {
-      justifyContent: "space-between",
-    },
+    justifyContent: "space-between",
   },
 });
 
@@ -326,6 +330,7 @@ export function AuthPage(props: { children: JSX.Element }) {
   const state = useState();
   const location = useLocation();
   const { lifecycle } = useClientLifecycle();
+  const { openModal } = useModals();
   const isCreate = () => location.pathname.includes("/login/create");
 
   const [typing, setTyping] = createSignal(false);
@@ -537,6 +542,24 @@ export function AuthPage(props: { children: JSX.Element }) {
         <Content>
           <Topbar>
             <Brand mobile>
+              <Show
+                when={
+                  (lifecycle.state() === State.Error ||
+                    lifecycle.state() === State.Ready) &&
+                  state.auth.hasMultiSession()
+                }
+              >
+                <IconButton
+                  variant="tonal"
+                  aria-label="Cancel login"
+                  onPress={() => {
+                    state.auth.popNextPath();
+                    openModal({ type: "swap_user" });
+                  }}
+                >
+                  <Symbol size={24}>arrow_back</Symbol>
+                </IconButton>
+              </Show>
               <Wordmark />
             </Brand>
 

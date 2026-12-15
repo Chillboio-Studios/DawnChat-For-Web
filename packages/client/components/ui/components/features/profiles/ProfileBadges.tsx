@@ -30,7 +30,7 @@ export function ProfileBadges(props: { user: User }) {
         </Text>
 
         <BadgeRow>
-          <Show when={props.user.badges & UserBadges.Founder}>
+          <Show when={props.user.badges[UserBadges.Founder]}>
             <img
               use:floating={{
                 tooltip: {
@@ -41,7 +41,7 @@ export function ProfileBadges(props: { user: User }) {
               src={badgeFounder}
             />
           </Show>
-          <Show when={props.user.badges & UserBadges.Developer}>
+          <Show when={props.user.badges[UserBadges.Developer]}>
             <img
               use:floating={{
                 tooltip: {
@@ -52,7 +52,7 @@ export function ProfileBadges(props: { user: User }) {
               src={badgeDeveloper}
             />
           </Show>
-          <Show when={props.user.badges & UserBadges.Supporter}>
+          <Show when={props.user.badges[UserBadges.Supporter]}>
             <img
               use:floating={{
                 tooltip: {
@@ -63,7 +63,7 @@ export function ProfileBadges(props: { user: User }) {
               src={badgeSupporter}
             />
           </Show>
-          <Show when={props.user.badges & UserBadges.Translator}>
+          <Show when={props.user.badges[UserBadges.Translator]}>
             <img
               use:floating={{
                 tooltip: {
@@ -74,7 +74,7 @@ export function ProfileBadges(props: { user: User }) {
               src={badgeTranslator}
             />
           </Show>
-          <Show when={props.user.badges & UserBadges.EarlyAdopter}>
+          <Show when={props.user.badges[UserBadges.EarlyAdopter]}>
             <img
               use:floating={{
                 tooltip: {
@@ -85,7 +85,7 @@ export function ProfileBadges(props: { user: User }) {
               src={badgeEarlyAdopter}
             />
           </Show>
-          <Show when={props.user.badges & UserBadges.PlatformModeration}>
+          <Show when={props.user.badges[UserBadges.PlatformModeration]}>
             <span
               use:floating={{
                 tooltip: {
@@ -97,7 +97,7 @@ export function ProfileBadges(props: { user: User }) {
               <img src={badgeModeration} />
             </span>
           </Show>
-          <Show when={props.user.badges & UserBadges.ResponsibleDisclosure}>
+          <Show when={props.user.badges[UserBadges.ResponsibleDisclosure]}>
             <span
               use:floating={{
                 tooltip: {
@@ -110,7 +110,7 @@ export function ProfileBadges(props: { user: User }) {
             </span>
           </Show>
           <Show
-            when={props.user.badges & UserBadges.ReservedRelevantJokeBadge1}
+            when={props.user.badges[UserBadges.ReservedRelevantJokeBadge1]}
           >
             <img
               use:floating={{
@@ -123,7 +123,7 @@ export function ProfileBadges(props: { user: User }) {
             />
           </Show>
           <Show
-            when={props.user.badges & UserBadges.ReservedRelevantJokeBadge1}
+            when={props.user.badges[UserBadges.ReservedRelevantJokeBadge1]}
           >
             <img
               use:floating={{
@@ -135,7 +135,7 @@ export function ProfileBadges(props: { user: User }) {
               src={badgeJoke2}
             />
           </Show>
-          <Show when={props.user.badges & UserBadges.Paw}>
+          <Show when={props.user.badges[UserBadges.Paw]}>
             <img
               use:floating={{
                 tooltip: {

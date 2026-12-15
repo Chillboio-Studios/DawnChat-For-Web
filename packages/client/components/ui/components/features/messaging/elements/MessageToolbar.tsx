@@ -110,6 +110,7 @@ const Base = styled("div", {
     borderRadius: "var(--borderRadius-xs)",
     boxShadow: "0 0 3px var(--md-sys-color-shadow)",
 
+    color: "var(--md-sys-color-on-secondary-container)",
     fill: "var(--md-sys-color-on-secondary-container)",
     background: "var(--md-sys-color-secondary-container)",
   },

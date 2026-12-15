@@ -2,7 +2,7 @@ import { lingui as linguiSolidPlugin } from "@lingui/vite-plugin";
 import devtools from "@solid-devtools/transform";
 import { readdirSync } from "node:fs";
 import { resolve } from "node:path";
-import { defineConfig } from "vite";
+import { build, defineConfig } from "vite";
 import babelMacrosPlugin from "vite-plugin-babel-macros";
 import Inspect from "vite-plugin-inspect";
 import { VitePWA } from "vite-plugin-pwa";
@@ -14,6 +14,52 @@ import { addFontPreload } from "./fontpreload.plugin";
 
 const base = process.env.BASE_PATH ?? "/";
 const pwaScope = process.env.PWA_SCOPE || base;
+
+const resolves = {
+  alias: {
+    "styled-system": resolve(__dirname, "styled-system"),
+    ...readdirSync(resolve(__dirname, "components")).reduce(
+      (p, f) => ({
+        ...p,
+        [`@revolt/${f}`]: resolve(__dirname, "components", f),
+      }),
+      {},
+    ),
+  },
+};
+
+/**
+ * Build the push notification worker to a stable, unhashed URL.
+ *
+ * Unlike the precached application worker, push workers are long-lived
+ * per-account registrations. They must keep one stable script URL so that
+ * registration.update() can pick up code changes after a deployment.
+ */
+function buildPushWorker() {
+  return {
+    name: "build-push-worker",
+    async closeBundle() {
+      await build({
+        configFile: false,
+        build: {
+          emptyOutDir: false,
+          lib: {
+            entry: resolve(__dirname, "src/pushWorker.ts"),
+            formats: ["iife"],
+            name: "pushWorker",
+            fileName: () => "pushWorker.js",
+          },
+          rollupOptions: {
+            output: {
+              inlineDynamicImports: true,
+            },
+          },
+        },
+        resolve: resolves,
+      });
+    },
+  };
+}
 
 export default defineConfig({
   base,
@@ -83,6 +129,7 @@ export default defineConfig({
         // TODO: take advantage of shortcuts
       },
     }),
+    buildPushWorker(),
   ],
   build: {
     target: "esnext",
@@ -109,16 +156,5 @@ export default defineConfig({
   optimizeDeps: {
     exclude: ["hast"],
   },
-  resolve: {
-    alias: {
-      "styled-system": resolve(__dirname, "styled-system"),
-      ...readdirSync(resolve(__dirname, "components")).reduce(
-        (p, f) => ({
-          ...p,
-          [`@revolt/${f}`]: resolve(__dirname, "components", f),
-        }),
-        {},
-      ),
-    },
-  },
+  resolve: resolves,
 });

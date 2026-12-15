@@ -9,9 +9,11 @@ import { User } from "stoat.js";
 
 import { useClient } from "@revolt/client";
 import {
+  isRegionalIndicator,
   UNICODE_EMOJI_PACK_PUA,
   unicodeEmojiUrl,
 } from "@revolt/markdown/emoji/UnicodeEmoji";
+import { UNICODE_ZWNJ } from "@revolt/markdown/emoji/util";
 import { useState } from "@revolt/state";
 
 import { AutoCompleteSearchSpace } from "../../utils/autoComplete";
@@ -27,6 +29,7 @@ const MAPPED_EMOJI_KEYS = EMOJI_KEYS.values()
         type: "emoji",
         label: `:${id}:`,
         apply: getEmojiByShorthand(id)?.emoji,
+        id,
       }) as Completion,
   );
 
@@ -46,18 +49,22 @@ export function codeMirrorAutoCompleteSource(
     return ([] as Completion[]).concat(
       MAPPED_EMOJI_KEYS.map((emoji) => ({
         ...emoji,
-        apply: `${UNICODE_EMOJI_PACK_PUA[state.settings.getValue("appearance:unicode_emoji")!] ?? ""}${emoji.apply as string}`,
+        apply: `${UNICODE_EMOJI_PACK_PUA[state.settings.getValue("appearance:unicode_emoji")!] ?? ""}${isRegionalIndicator(emoji.apply as string) ? UNICODE_ZWNJ : ""}${emoji.apply as string}`,
         url: unicodeEmojiUrl(
           state.settings.getValue("appearance:unicode_emoji"),
           emoji.apply as string,
         ),
       })),
-      client().emojis.map((emoji) => ({
-        type: "emoji",
-        label: `:${emoji.name}:`,
-        apply: `:${emoji.id}: `,
-        url: emoji.url,
-      })),
+      (searchSpace()?.emojis ?? client().emojis.toList()).map(
+        (emoji) =>
+          ({
+            type: "emoji",
+            label: `:${emoji.name}:`,
+            apply: `:${emoji.id}: `,
+            url: emoji.url,
+            id: emoji.id,
+          }) as Completion,
+      ),
     );
   });
 
@@ -124,7 +131,7 @@ export function codeMirrorAutoCompleteSource(
     }
 
     const token = context.matchBefore(RE_match);
-    if (!token) return null;
+    if (!token || token.text.length <= 2) return null;
     const normalizedText = token.text.normalize("NFKC");
     switch (normalizedText[0]) {
       case ":":

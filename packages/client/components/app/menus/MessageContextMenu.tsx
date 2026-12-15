@@ -1,15 +1,18 @@
 import { Accessor, For, Match, Show, Switch } from "solid-js";
 
 import { Trans } from "@lingui/solid/macro";
-import { File, Message } from "stoat.js";
+import { File, ImageEmbed, Message, VideoEmbed, WebsiteEmbed } from "stoat.js";
 
-import { adminPanelInspectUrl } from "@revolt/common/lib/links";
 import { useClient, useUser } from "@revolt/client";
+import { gifboxIdFromUrl } from "@revolt/common/lib/gifbox";
+import { adminPanelInspectUrl } from "@revolt/common/lib/links";
 import { useInstance } from "@revolt/instance";
 import { CustomEmoji, UnicodeEmoji } from "@revolt/markdown/emoji";
 import { useModals } from "@revolt/modal";
 import { useState } from "@revolt/state";
 import { MediaPickerProps } from "@revolt/ui/components/features/messaging/composition/picker/CompositionMediaPicker";
+import type { GifEmbed as GifEmbedLike } from "@revolt/ui/components/utils/GifEmbed";
+import { isCustomEmoji } from "@revolt/ui/emojis";
 
 import MdBadge from "@material-design-icons/svg/outlined/badge.svg?component-solid";
 import MdContentCopy from "@material-design-icons/svg/outlined/content_copy.svg?component-solid";
@@ -26,6 +29,8 @@ import MdReply from "@material-design-icons/svg/outlined/reply.svg?component-sol
 import MdReport from "@material-design-icons/svg/outlined/report.svg?component-solid";
 import MdShare from "@material-design-icons/svg/outlined/share.svg?component-solid";
 import MdShield from "@material-design-icons/svg/outlined/shield.svg?component-solid";
+import MdStarFilled from "@material-design-icons/svg/outlined/star.svg?component-solid";
+import MdStar from "@material-design-icons/svg/outlined/star_outline.svg?component-solid";
 
 import MdSentimentContent from "@material-symbols/svg-400/outlined/sentiment_content.svg?component-solid";
 
@@ -35,6 +40,7 @@ import {
   ContextMenuDivider,
   ContextMenuSubMenu,
 } from "./ContextMenu";
+import { GifboxContextMenuItems } from "./shared/GifboxContextMenu";
 
 /**
  * Context menu for messages
@@ -42,7 +48,8 @@ import {
 export function MessageContextMenu(props: {
   message?: Message;
   reactPicker?: Accessor<MediaPickerProps | undefined>;
-  file?: File;
+  file?: File | ImageEmbed | VideoEmbed | WebsiteEmbed;
+  gif?: GifEmbedLike;
   link?: string;
 }) {
   const user = useUser();
@@ -119,10 +126,7 @@ export function MessageContextMenu(props: {
    * Open message in Stoat Admin Panel
    */
   function openAdminPanel() {
-    window.open(
-      adminPanelInspectUrl("message", props.message!.id),
-      "_blank",
-    );
+    window.open(adminPanelInspectUrl("message", props.message!.id), "_blank");
   }
 
   /**
@@ -146,17 +150,50 @@ export function MessageContextMenu(props: {
   }
 
   /**
+   * Get the best URL for a file or embed
+   */
+  function getFileUrl(): string {
+    if (props.file instanceof File) return props.file.previewUrl;
+    if (
+      props.file instanceof ImageEmbed ||
+      props.file instanceof VideoEmbed ||
+      (props.file instanceof WebsiteEmbed &&
+        props.file.specialContent?.type === "GIF")
+    ) {
+      return props.file.url ?? "";
+    }
+
+    return "";
+  }
+
+  /**
+   * Gifbox GIF ID of the file, if it is a Gifbox embed
+   */
+  function gifboxId() {
+    if (props.file instanceof WebsiteEmbed) {
+      return (
+        gifboxIdFromUrl(props.file.originalUrl) ??
+        gifboxIdFromUrl(props.file.url)
+      );
+    }
+
+    if (props.file instanceof ImageEmbed || props.file instanceof VideoEmbed) {
+      return gifboxIdFromUrl(props.file.url);
+    }
+  }
+
+  /**
    * Opens the file preview in a new tab
    */
   function openFile() {
-    window.open(props.file?.previewUrl, "_blank");
+    window.open(getFileUrl(), "_blank");
   }
 
   /**
    * Copies the link to the original url of the file
    */
   function copyFileLink() {
-    navigator.clipboard.writeText(props.file?.previewUrl ?? "");
+    navigator.clipboard.writeText(getFileUrl());
   }
 
   function copyLink() {
@@ -166,23 +203,53 @@ export function MessageContextMenu(props: {
   return (
     <ContextMenu>
       <Show when={props.file}>
-        <ContextMenuButton icon={MdOpenInNew} onClick={openFile}>
-          <Trans>Open file</Trans>
-        </ContextMenuButton>
-        <ContextMenuButton icon={MdLink} onClick={copyFileLink}>
-          <Trans>Copy file link</Trans>
-        </ContextMenuButton>
-        <a
-          target="_blank"
-          download={props.file?.filename}
-          href={props.file?.originalUrl}
-        >
-          <ContextMenuButton icon={MdDownload}>
-            <Trans>Save file</Trans>
+        <Show when={props.gif}>
+          {(favourite) => (
+            <>
+              <ContextMenuButton
+                icon={
+                  state.favourites.hasGif(favourite()) ? MdStarFilled : MdStar
+                }
+                onClick={() => state.favourites.toggleGif(favourite())}
+              >
+                <Show
+                  when={state.favourites.hasGif(favourite())}
+                  fallback={<Trans>Favourite GIF</Trans>}
+                >
+                  <Trans>Unfavourite GIF</Trans>
+                </Show>
+              </ContextMenuButton>
+              <ContextMenuDivider />
+            </>
+          )}
+        </Show>
+        {/* Gifbox GIFs get "Open in Gifbox" and "Copy link to GIF" instead */}
+        <Show when={!gifboxId()}>
+          <ContextMenuButton icon={MdOpenInNew} onClick={openFile}>
+            <Trans>Open file</Trans>
           </ContextMenuButton>
-        </a>
+          <ContextMenuButton icon={MdLink} onClick={copyFileLink}>
+            <Trans>Copy file link</Trans>
+          </ContextMenuButton>
+        </Show>
+        <Show when={props.file instanceof File}>
+          <a
+            target="_blank"
+            download={(props.file as File)?.filename}
+            href={(props.file as File)?.originalUrl}
+          >
+            <ContextMenuButton icon={MdDownload}>
+              <Trans>Save file</Trans>
+            </ContextMenuButton>
+          </a>
+        </Show>
+        <Show when={gifboxId()}>
+          {(id) => <GifboxContextMenuItems id={id()} />}
+        </Show>
 
-        <ContextMenuDivider />
+        <Show when={props.link || props.message}>
+          <ContextMenuDivider />
+        </Show>
       </Show>
       <Show when={props.link}>
         <ContextMenuButton icon={MdLink} onClick={copyLink}>
@@ -264,7 +331,7 @@ export function MessageContextMenu(props: {
                   onClick={() => props.message!.unreact(key, true)}
                 >
                   <Switch fallback={<UnicodeEmoji emoji={key} />}>
-                    <Match when={key.length === 26}>
+                    <Match when={isCustomEmoji(key)}>
                       <CustomEmoji id={key} />
                     </Match>
                   </Switch>

@@ -9,9 +9,12 @@ import {
 } from "stoat.js";
 import { css } from "styled-system/css";
 
-import { isGifBox, isGif as isGifLib } from "@revolt/common/lib/gifs";
+import { MessageContextMenu, useMessage } from "@revolt/app";
+import { isGif as isGifLib } from "@revolt/common/lib/gifs";
+import { useInstance } from "@revolt/instance";
 import { useModals } from "@revolt/modal";
 import { SizedContent } from "@revolt/ui/components/utils";
+import { Gif } from "@revolt/ui/components/utils/GifEmbed";
 
 import { TextEmbed } from "./TextEmbed";
 
@@ -20,46 +23,60 @@ import { TextEmbed } from "./TextEmbed";
  */
 export function Embed(props: { embed: MessageEmbed }) {
   const { openModal } = useModals();
+  const { message, reactPicker } = useMessage();
+  const instance = useInstance();
 
   /**
    * Whether the embed is a GIF
    */
-  const isGIF = () => isGifLib(props.embed);
+  const isGIF = () => isGifLib(props.embed, [instance.gifboxUrl]);
 
   /**
    * Whether there is a video
    */
   const video = () =>
-    (props.embed.type === "Video"
-      ? (props.embed as VideoEmbed)
-      : isGIF() && (props.embed as WebsiteEmbed).video) || undefined;
+    props.embed.type === "Video" ? (props.embed as VideoEmbed) : undefined;
 
   /**
    * Whether there is a image
    */
   const image = () =>
-    (props.embed.type === "Image"
-      ? (props.embed as ImageEmbed)
-      : isGIF() && (props.embed as WebsiteEmbed).image) || undefined;
+    props.embed.type === "Image" ? (props.embed as ImageEmbed) : undefined;
+
+  /**
+   * Link to the page the embed came from (not the raw media)
+   */
+  const pageUrl = () =>
+    props.embed.type === "Website"
+      ? (props.embed as WebsiteEmbed).originalUrl ||
+        (props.embed as WebsiteEmbed).url
+      : undefined;
 
   return (
     <Switch fallback={`Could not render ${props.embed.type}!`}>
+      <Match when={isGIF()}>
+        <Gif gif={props.embed} />
+      </Match>
       <Match when={image()}>
         <SizedContent width={image()!.width} height={image()!.height}>
           <img
-            // bypass proxy for known GIF providers
-            // TODO: Remove the Gifbox check here once gifbox embeds are fixed
-            src={
-              isGIF() && !isGifBox(props.embed)
-                ? image()!.url
-                : image()!.proxiedURL
-            }
+            src={image()!.proxiedURL}
+            use:floating={{
+              contextMenu: () => (
+                <MessageContextMenu
+                  message={message}
+                  reactPicker={reactPicker}
+                  file={image()}
+                />
+              ),
+            }}
             loading="lazy"
             class={css({ cursor: "pointer" })}
             onClick={() =>
               openModal({
                 type: "image_viewer",
                 embed: image(),
+                originalUrl: pageUrl(),
               })
             }
           />
@@ -69,26 +86,19 @@ export function Embed(props: { embed: MessageEmbed }) {
         <SizedContent width={video()!.width} height={video()!.height}>
           <video
             playsinline
-            loop={isGIF()}
-            muted={isGIF()}
-            autoplay={isGIF()}
-            controls={!isGIF()}
+            controls
             preload="metadata"
-            // bypass proxy for known GIF providers
-            // TODO: Remove the Gifbox check here once gifbox embeds are fixed
-            src={
-              isGIF() && !isGifBox(props.embed)
-                ? video()!.url
-                : video()!.proxiedURL
-            }
-            class={css({ cursor: isGIF() ? "pointer" : "unset" })}
-            onClick={() =>
-              isGIF() &&
-              openModal({
-                type: "image_viewer",
-                gif: video(),
-              })
-            }
+            src={video()!.proxiedURL}
+            use:floating={{
+              contextMenu: () => (
+                <MessageContextMenu
+                  message={message}
+                  reactPicker={reactPicker}
+                  file={video()}
+                />
+              ),
+            }}
+            class={css({ cursor: "unset" })}
           />
         </SizedContent>
       </Match>

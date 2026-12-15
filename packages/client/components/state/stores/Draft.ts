@@ -102,7 +102,7 @@ export class Draft extends AbstractStore<"draft", TypeDraft> {
       file: File;
       dataUri?: string;
       dimensions?: [number, number];
-      autumnId?: string;
+      fileUploadId?: string;
       uploadProgress: [Accessor<number>, Setter<number>];
       spoiler: [Accessor<boolean>, Setter<boolean>];
     }
@@ -292,6 +292,9 @@ export class Draft extends AbstractStore<"draft", TypeDraft> {
     // Check if this is something we can even send
     if (!draft.content && !draft.files?.length) return;
 
+    // Don't send empty replies
+    if (draft.replies?.length === 0) delete draft.replies;
+
     // Add message to the outbox
     const idempotencyKey = ulid();
     this.set("outbox", channel.id, [
@@ -323,11 +326,11 @@ export class Draft extends AbstractStore<"draft", TypeDraft> {
       for (const fileId of files) {
         // Prepare for upload
         const body = new FormData();
-        const { file, autumnId, uploadProgress } = this.getFile(fileId);
+        const { file, fileUploadId, uploadProgress } = this.getFile(fileId);
 
         // Use ID if already uploaded
-        if (autumnId) {
-          attachments.push(autumnId);
+        if (fileUploadId) {
+          attachments.push(fileUploadId);
           continue;
         }
 
@@ -366,7 +369,7 @@ export class Draft extends AbstractStore<"draft", TypeDraft> {
         if (!success) throw "Upload Error";
 
         attachments.push(response.id);
-        this.fileCache[fileId].autumnId = response.id;
+        this.fileCache[fileId].fileUploadId = response.id;
       }
     }
 

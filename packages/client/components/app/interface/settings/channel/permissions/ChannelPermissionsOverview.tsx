@@ -10,19 +10,23 @@ import { Symbol } from "@revolt/ui/components/utils/Symbol";
 import { useSettingsNavigation } from "../../Settings";
 
 /**
- * Count set bits
- * @param v Number
- * @returns Set bits
+ * Count granted keys in a sparse override map (true entries)
+ * @param override Sparse override map
+ * @returns Number of allows
  */
-function countBits(v: bigint) {
-  let bits = 0;
-  for (let i = 0n; i < 52n; i++) {
-    if (((1n << i) & v) === 1n << i) {
-      bits++;
-    }
-  }
+function countGrants(override: Record<string, boolean> | undefined) {
+  if (!override) return 0;
+  return Object.values(override).filter((v) => v === true).length;
+}
 
-  return bits;
+/**
+ * Count denied keys in a sparse override map (false entries)
+ * @param override Sparse override map
+ * @returns Number of denies
+ */
+function countDenies(override: Record<string, boolean> | undefined) {
+  if (!override) return 0;
+  return Object.values(override).filter((v) => v === false).length;
 }
 
 /**
@@ -37,13 +41,15 @@ export function ChannelPermissionsOverview(props: { context: Channel }) {
     return {
       overrides: ordered?.filter(
         (role) =>
-          countBits(props.context.rolePermissions?.[role.id]?.a || 0n) > 0 ||
-          countBits(props.context.rolePermissions?.[role.id]?.d || 0n) > 0,
+          countGrants(props.context.rolePermissions?.[role.id]) +
+            countDenies(props.context.rolePermissions?.[role.id]) >
+          0,
       ),
       withoutOverrides: ordered?.filter(
         (role) =>
-          countBits(props.context.rolePermissions?.[role.id]?.a || 0n) === 0 &&
-          countBits(props.context.rolePermissions?.[role.id]?.d || 0n) === 0,
+          countGrants(props.context.rolePermissions?.[role.id]) +
+            countDenies(props.context.rolePermissions?.[role.id]) ===
+          0,
       ),
     };
   });
@@ -92,9 +98,9 @@ export function ChannelPermissionsOverview(props: { context: Channel }) {
                 description={
                   <Trans>
                     Grants{" "}
-                    {countBits(props.context.rolePermissions![role.id].a)}{" "}
+                    {countGrants(props.context.rolePermissions![role.id])}{" "}
                     permissions and denies{" "}
-                    {countBits(props.context.rolePermissions![role.id].d)}{" "}
+                    {countDenies(props.context.rolePermissions![role.id])}{" "}
                     permissions
                   </Trans>
                 }

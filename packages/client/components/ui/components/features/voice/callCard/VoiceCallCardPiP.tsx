@@ -28,12 +28,7 @@ export function VoiceCallCardPiP() {
   return (
     <MiniCard>
       <VoiceCallCardStatus pip />
-      <Show
-        when={voice.isAndroidNativeActive}
-        fallback={
-          <BrowserPiP />
-        }
-      >
+      <Show when={voice.isAndroidNativeActive} fallback={<BrowserPiP />}>
         <AndroidNativeParticipants focusedOnly compact />
       </Show>
       <VoiceCallCardActions size="xs" />
@@ -53,10 +48,10 @@ function BrowserPiP() {
 
     return (
       track.source === Track.Source.ScreenShare ||
-      !useIsMuted({
+      !useIsMuted(() => ({
         participant: track.participant,
         source: Track.Source.Camera,
-      })()
+      }))()
     );
   };
 
@@ -72,13 +67,13 @@ function BrowserPiP() {
 function ConnectedUser() {
   const participant = useEnsureParticipant();
 
-  const isMuted = useIsMuted({
-    participant,
+  const isMuted = useIsMuted(() => ({
+    participant: participant(),
     source: Track.Source.Microphone,
-  });
+  }));
 
   const isSpeaking = useIsSpeaking(participant);
-  const user = useUser(participant.identity);
+  const user = useUser(participant().identity);
 
   return (
     <UserIcon speaking={isSpeaking()}>
@@ -120,7 +115,7 @@ function MiniVideo() {
         "object-fit": "cover",
         overflow: "hidden",
       }}
-      trackRef={track as TrackReference}
+      trackRef={track() as TrackReference}
       manageSubscription={true}
     />
   );

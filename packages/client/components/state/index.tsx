@@ -15,12 +15,14 @@ import { createDateNow } from "@solid-primitives/date";
 import equal from "fast-deep-equal";
 import localforage from "localforage";
 
+import { LoadingScreen } from "@revolt/ui";
 import { SlideDrawer } from "@revolt/ui/components/navigation/SlideDrawer";
 
 import { AbstractStore, Store } from "./stores";
-import { Auth } from "./stores/Auth";
+import { Auth, TypeAuth } from "./stores/Auth";
 import { Draft } from "./stores/Draft";
 import { Experiments } from "./stores/Experiments";
+import { Favourites } from "./stores/Favourites";
 import { Keybinds } from "./stores/Keybinds";
 import { Layout } from "./stores/Layout";
 import { LinkSafety } from "./stores/LinkSafety";
@@ -51,6 +53,10 @@ const DISK_WRITE_WAIT_MS = 1200;
  */
 const IGNORE_WRITE_DELAY = ["auth"];
 
+const LEGACY_STORE = "keyvaluepairs";
+
+const WriteQueue = new Map<string, [NodeJS.Timeout, () => Promise<void>]>();
+
 /**
  * Global application state
  */
@@ -58,7 +64,8 @@ export class State {
   // internal data management
   private store: Store;
   private setStore: SetStoreFunction<Store>;
-  private writeQueue: Record<string, number>;
+  private db?: LocalForage;
+  private dbGlobal: LocalForage;
 
   appDrawer;
   setAppDrawer;
@@ -81,6 +88,7 @@ export class State {
   auth = new Auth(this);
   draft = new Draft(this);
   experiments = new Experiments(this);
+  favourites = new Favourites(this);
   keybinds = new Keybinds(this);
   layout = new Layout(this);
   linkSafety = new LinkSafety(this);
@@ -113,12 +121,12 @@ export class State {
    * Generate all store defaults / initial store
    * @returns Defaults object
    */
-  private defaults() {
+  private defaults(localOnly = false) {
     const defaults: Partial<Store> = {};
 
-    for (const store of this.iterStores()) {
-      defaults[store.getKey()] = store.default() as never;
-    }
+    for (const store of this.iterStores())
+      if (!localOnly || !store.global)
+        defaults[store.getKey()] = store.default() as never;
 
     return defaults;
   }
@@ -127,10 +135,11 @@ export class State {
    * Construct the global application state
    */
   constructor() {
+    this.dbGlobal = localforage.createInstance({ storeName: "global" });
+
     const [store, setStore] = createStore(this.defaults() as Store);
     this.store = store as never;
     this.setStore = setStore;
-    this.writeQueue = {};
 
     const [ad, setAd] = createSignal<SlideDrawer>();
     this.appDrawer = ad;
@@ -144,54 +153,57 @@ export class State {
   /**
    * Write some data to the store and disk
    */
-  private write: SetStoreFunction<Store> = (...args: unknown[]) => {
-    // pass the data to the store
-    (this.setStore as (...args: unknown[]) => void)(...args);
+  private write = (key: string, global: boolean, ...args: unknown[]) => {
+    const dbLocal = this.db;
 
-    // resolve key
-    const key = args[0] as string;
+    // pass the data to the store
+    (this.setStore as (...args: unknown[]) => void)(key, ...args);
 
     // touch the key if syncable
     this.sync.touchIfSyncable(key);
 
+    // read-only before init
+    if (!global && !dbLocal) return;
+    const db = global ? this.dbGlobal : dbLocal!,
+      qKey = (db.config().storeName || "") + "|" + key;
+
+    const writeFn = async () => {
+      // remove from write queue
+      WriteQueue.delete(qKey);
+
+      // write the entire key to storage
+      const dataStr = JSON.stringify(
+        (this.store as Record<string, unknown>)[key],
+      );
+      await db.setItem(key, JSON.parse(dataStr));
+      // backup for auth
+      if (key === "auth") localStorage.setItem(key, dataStr);
+
+      if (import.meta.env.DEV) console.info(`[store] Wrote ${key} to disk`);
+    };
+
     // remove existing queued task if it exists
-    if (this.writeQueue[key]) {
-      clearTimeout(this.writeQueue[key]);
-    }
+    clearTimeout(WriteQueue.get(qKey)?.[0]);
 
     // queue for writing to disk
-    this.writeQueue[key] = setTimeout(
-      () => {
-        // remove from write queue
-        delete this.writeQueue[key];
-
-        // write the entire key to storage
-        localforage.setItem(
-          key,
-          JSON.parse(
-            JSON.stringify((this.store as Record<string, unknown>)[key]),
-          ),
-        );
-
-        if (import.meta.env.DEV) {
-          console.info("[store.save] Wrote state to disk.");
-        }
-      },
-      IGNORE_WRITE_DELAY.includes(key) ? 0 : DISK_WRITE_WAIT_MS,
-    ) as unknown as number;
+    WriteQueue.set(qKey, [
+      setTimeout(
+        writeFn,
+        IGNORE_WRITE_DELAY.includes(key) ? 0 : DISK_WRITE_WAIT_MS,
+      ) as unknown as NodeJS.Timeout,
+      writeFn,
+    ]);
   };
 
   /**
    * Write data to store / disk and then synchronise it
    */
-  set: SetStoreFunction<Store> = (...args: unknown[]) => {
+  set = (key: string, global: boolean, ...args: unknown[]) => {
     // write to store and storage
-    (this.write as (...args: unknown[]) => void)(...args);
+    this.write(key, global, ...args);
 
     // run side-effects
-    if (import.meta.env.DEV) {
-      console.debug("[store] updated data", args[0]);
-    }
+    if (import.meta.env.DEV) console.debug("[store] updated data", args[0]);
   };
 
   /**
@@ -204,29 +216,104 @@ export class State {
   }
 
   /**
-   * Hydrate the state from disk and run side-effects
+   * Hydrate the state from disk and run side-effects.
+   * Global should only run on init; local runs whenever session changes
    */
-  async hydrate() {
-    // load all data first
-    for (const store of this.iterStores()) {
-      const data = await localforage.getItem(store.getKey());
-
-      if (data) {
-        // validate the incoming data
-        const cleanData = store.clean(data);
-
-        if (!equal(data, cleanData)) {
-          // write back to disk if it has changed
-          this.write(store.getKey(), cleanData);
-        } else {
-          this.setStore(store.getKey(), data);
-        }
+  async hydrate(global = false) {
+    // wait for write queue to finish
+    if ((global || this.db) && WriteQueue.size) {
+      const pending = [];
+      for (const write of WriteQueue.values()) {
+        clearTimeout(write[0]);
+        pending.push(write[1]());
       }
+      await Promise.all(pending);
     }
 
+    let storeKeys: DOMStringList | undefined;
+    if (global) {
+      await this.dbGlobal.keys();
+      storeKeys = (this.dbGlobal as { _dbInfo?: { db?: IDBDatabase } })._dbInfo
+        ?.db?.objectStoreNames;
+
+      // transfer legacy auth and user stores to the new session-aware layout
+      if (storeKeys?.contains(LEGACY_STORE)) {
+        const oldStore = localforage.createInstance({
+          storeName: LEGACY_STORE,
+        });
+        const oldAuth = (await oldStore.getItem("auth")) as TypeAuth;
+        if (oldAuth) await this.dbGlobal.setItem("auth", oldAuth);
+
+        const session = oldAuth?.session;
+        if (session) {
+          const db = localforage.createInstance({
+            storeName: `@${session.userId}`,
+          });
+          for (const store of this.iterStores())
+            if (!store.global) {
+              const key = store.getKey(),
+                data = await oldStore.getItem(key);
+              if (data) await db.setItem(key, data);
+            }
+        }
+        await oldStore.dropInstance();
+      }
+    } else {
+      // reset local defaults before loading another user's stores
+      if (this.db)
+        for (const [key, data] of Object.entries(this.defaults(true)))
+          this.setStore(key as keyof Store, data);
+
+      // if session exists, use session store
+      const session = this.store.auth.session;
+      this.db =
+        session && localforage.createInstance({ storeName: `@${session.userId}` });
+
+      // Ask the browser not to evict IndexedDB when storage pressure is high.
+      if (session) navigator.storage?.persist().catch(() => {});
+    }
+
+    // load all data first
+    if (global || this.db)
+      for (const store of this.iterStores())
+        if (store.global === global) {
+          const key = store.getKey();
+          let data = await (store.global ? this.dbGlobal : this.db!).getItem(
+            key,
+          );
+
+          // load auth from backup
+          if (!data && key === "auth") {
+            const authBackup = localStorage.getItem(key);
+            if (authBackup) data = JSON.parse(authBackup);
+          }
+
+          if (data) {
+            // validate the incoming data
+            const cleanData = store.clean(data);
+            // write back to disk if it has changed
+            if (!equal(data, cleanData))
+              this.write(key, store.global, cleanData);
+            else this.setStore(key, data);
+          }
+        }
+
     // then run side-effects
-    for (const store of this.iterStores()) {
-      store.hydrate();
+    for (const store of this.iterStores())
+      if (store.global === global) store.hydrate();
+
+    // clear old sessions
+    if (storeKeys) {
+      const session = this.store.auth.session,
+        sessionNames = [
+          ...(session ? [session] : []),
+          ...this.store.auth.saved,
+        ].map((s) => `@${s.userId}`);
+      for (const key of storeKeys)
+        if (key.indexOf("@") !== -1 && !sessionNames.includes(key)) {
+          console.warn(`[store] Deleted unused db ${key}`);
+          await localforage.dropInstance({ storeName: key });
+        }
     }
   }
 }
@@ -240,14 +327,23 @@ const stateContext = createContext<State>(null! as State);
  * Mount state context
  */
 export function StateContext(props: { children: JSX.Element }) {
-  const stateLocal = new State();
+  const state = new State();
   const [ready, setReady] = createSignal(false);
 
-  onMount(() => stateLocal.hydrate().then(() => setReady(true)));
+  onMount(async () => {
+    try {
+      await state.hydrate(true);
+    } catch (error) {
+      state.auth.globalError = error;
+    }
+    setReady(true);
+  });
 
   return (
-    <stateContext.Provider value={stateLocal}>
-      <Show when={ready()}>{props.children}</Show>
+    <stateContext.Provider value={state}>
+      <Show when={ready()} fallback={<LoadingScreen />}>
+        {props.children}
+      </Show>
     </stateContext.Provider>
   );
 }

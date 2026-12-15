@@ -27,6 +27,73 @@ export const ScreenShareQualityNames: ScreenShareQualityName[] = [
   "text",
 ];
 
+/**
+ * How the microphone decides when to send audio
+ */
+export type InputMode = "voice_activity" | "push_to_talk";
+
+const InputModes: InputMode[] = ["voice_activity", "push_to_talk"];
+
+/**
+ * Voice actions which can be bound to keys
+ */
+export type VoiceKeybindAction =
+  | "voice_toggle_mute"
+  | "voice_toggle_deafen"
+  | "voice_push_to_talk"
+  | "voice_push_to_mute";
+
+export const VoiceKeybindActions: VoiceKeybindAction[] = [
+  "voice_toggle_mute",
+  "voice_toggle_deafen",
+  "voice_push_to_talk",
+  "voice_push_to_mute",
+];
+
+/**
+ * A captured keyboard combination. `key` is the normalized KeyboardEvent key,
+ * the modifier flags are the required modifiers, and `code` is the physical key
+ * used by desktop global shortcuts and macOS Option key labels.
+ */
+export interface VoiceKeybind {
+  key: string;
+  code?: string;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  altKey: boolean;
+  shiftKey: boolean;
+}
+
+export type VoiceKeybindMap = Partial<
+  Record<VoiceKeybindAction, VoiceKeybind | null>
+>;
+
+function cleanVoiceKeybind(input: unknown): VoiceKeybind | undefined {
+  if (typeof input !== "object" || input === null) return undefined;
+
+  const keybind = input as Partial<VoiceKeybind>;
+  if (
+    typeof keybind.key !== "string" ||
+    !keybind.key ||
+    (keybind.code !== undefined && typeof keybind.code !== "string") ||
+    typeof keybind.ctrlKey !== "boolean" ||
+    typeof keybind.metaKey !== "boolean" ||
+    typeof keybind.altKey !== "boolean" ||
+    typeof keybind.shiftKey !== "boolean"
+  ) {
+    return undefined;
+  }
+
+  return {
+    key: keybind.key,
+    code: keybind.code,
+    ctrlKey: keybind.ctrlKey,
+    metaKey: keybind.metaKey,
+    altKey: keybind.altKey,
+    shiftKey: keybind.shiftKey,
+  };
+}
+
 export interface TypeVoice {
   preferredAudioInputDevice?: string;
   preferredAudioOutputDevice?: string;
@@ -45,11 +112,17 @@ export interface TypeVoice {
   deafen: boolean;
   micOn: boolean;
 
+  inputMode: InputMode;
+  pushToTalkReleaseDelay: number;
+  voiceKeybinds: VoiceKeybindMap;
+
   userVolumes: Record<string, number>;
   userMutes: Record<string, boolean>;
 
   screenShareVolumes: Record<string, number>;
   screenShareMutes: Record<string, boolean>;
+
+  joinOnDoubleClick: boolean;
 }
 
 /**
@@ -86,10 +159,14 @@ export class Voice extends AbstractStore<"voice", TypeVoice> {
       outputVolume: 1.0,
       deafen: false,
       micOn: true,
+      inputMode: "voice_activity",
+      pushToTalkReleaseDelay: 200,
+      voiceKeybinds: {},
       userVolumes: {},
       userMutes: {},
       screenShareVolumes: {},
       screenShareMutes: {},
+      joinOnDoubleClick: true,
     };
   }
 
@@ -162,6 +239,30 @@ export class Voice extends AbstractStore<"voice", TypeVoice> {
       data.micOn = input.micOn;
     }
 
+    if (input.inputMode && InputModes.includes(input.inputMode)) {
+      data.inputMode = input.inputMode;
+    }
+
+    if (
+      typeof input.pushToTalkReleaseDelay === "number" &&
+      input.pushToTalkReleaseDelay >= 0 &&
+      input.pushToTalkReleaseDelay <= 2000
+    ) {
+      data.pushToTalkReleaseDelay = input.pushToTalkReleaseDelay;
+    }
+
+    if (typeof input.voiceKeybinds === "object" && input.voiceKeybinds) {
+      for (const action of VoiceKeybindActions) {
+        const value = input.voiceKeybinds[action];
+        if (value === null) {
+          data.voiceKeybinds[action] = null;
+        } else {
+          const keybind = cleanVoiceKeybind(value);
+          if (keybind) data.voiceKeybinds[action] = keybind;
+        }
+      }
+    }
+
     if (typeof input.userVolumes === "object") {
       Object.entries(input.userVolumes)
         .filter(
@@ -194,6 +295,10 @@ export class Voice extends AbstractStore<"voice", TypeVoice> {
           ([userId, muted]) => typeof userId === "string" && muted === true,
         )
         .forEach(([k, v]) => (data.screenShareMutes[k] = v));
+    }
+
+    if (typeof input.joinOnDoubleClick === "boolean") {
+      data.joinOnDoubleClick = input.joinOnDoubleClick;
     }
 
     return data;
@@ -451,5 +556,73 @@ export class Voice extends AbstractStore<"voice", TypeVoice> {
    */
   get micOn(): boolean {
     return this.get().micOn;
+  }
+
+  /**
+   * Set whether double-clicking a voice channel joins it
+   */
+  set joinOnDoubleClick(value: boolean) {
+    this.set("joinOnDoubleClick", value);
+  }
+
+  /**
+   * Get whether double-clicking a voice channel joins it
+   */
+  get joinOnDoubleClick(): boolean {
+    return this.get().joinOnDoubleClick;
+  }
+
+  /**
+   * Set input mode
+   */
+  set inputMode(value: InputMode) {
+    this.set("inputMode", value);
+  }
+
+  /**
+   * Get input mode
+   */
+  get inputMode(): InputMode {
+    return this.get().inputMode;
+  }
+
+  /**
+   * Set push to talk release delay
+   */
+  set pushToTalkReleaseDelay(value: number) {
+    this.set("pushToTalkReleaseDelay", value);
+  }
+
+  /**
+   * Get push to talk release delay
+   */
+  get pushToTalkReleaseDelay(): number {
+    return this.get().pushToTalkReleaseDelay;
+  }
+
+  /**
+   * Get all voice keybind overrides
+   */
+  get voiceKeybinds(): VoiceKeybindMap {
+    return this.get().voiceKeybinds;
+  }
+
+  /**
+   * Set a voice keybind. Undefined restores the default and null unbinds it.
+   */
+  setVoiceKeybind(
+    action: VoiceKeybindAction,
+    keybind: VoiceKeybind | null | undefined,
+  ) {
+    this.set("voiceKeybinds", action, keybind);
+  }
+
+  /**
+   * Get a voice keybind override
+   */
+  getVoiceKeybindOverride(
+    action: VoiceKeybindAction,
+  ): VoiceKeybind | null | undefined {
+    return this.get().voiceKeybinds[action];
   }
 }
