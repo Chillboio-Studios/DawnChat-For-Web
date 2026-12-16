@@ -29,6 +29,11 @@ type Props = (
     reset: () => void;
   };
   saveLabel?: string;
+
+  /**
+   * Show the permissions without allowing any changes
+   */
+  readOnly?: boolean;
 };
 
 type Context = API.Channel["channel_type"] | "Server";
@@ -511,9 +516,10 @@ export function ChannelPermissionsEditor(props: Props) {
                       return [grants, v[1]];
                     })
                   }
-                  havePermission={props.context.permission.has(
-                    Permission[entry.key],
-                  )}
+                  havePermission={
+                    !props.readOnly &&
+                    props.context.permission.has(Permission[entry.key])
+                  }
                 />
               }
             >
@@ -546,9 +552,10 @@ export function ChannelPermissionsEditor(props: Props) {
 
                     setValue([value()[0], overrides]);
                   }}
-                  havePermission={props.context.permission.has(
-                    Permission[entry.key],
-                  )}
+                  havePermission={
+                    !props.readOnly &&
+                    props.context.permission.has(Permission[entry.key])
+                  }
                 />
               </Match>
             </Switch>
@@ -556,32 +563,34 @@ export function ChannelPermissionsEditor(props: Props) {
         )}
       </For>
 
-      <StickyPanel>
-        <ActionRow>
-          <Button
-            isDisabled={!hasChanges() || savePending()}
-            variant="text"
-            size="sm"
-            onPress={reset}
-          >
-            Reset
-          </Button>
-          <Button
-            isDisabled={
-              !hasChanges() ||
-              savePending() ||
-              (props.additionalActions?.isDirty() &&
-                !props.additionalActions.canSave())
-            }
-            size="sm"
-            onPress={save}
-          >
-            {savePending()
-              ? t`Saving…`
-              : (props.saveLabel ?? t`Save permissions`)}
-          </Button>
-        </ActionRow>
-      </StickyPanel>
+      <Show when={!props.readOnly}>
+        <StickyPanel>
+          <ActionRow>
+            <Button
+              isDisabled={!hasChanges() || savePending()}
+              variant="text"
+              size="sm"
+              onPress={reset}
+            >
+              Reset
+            </Button>
+            <Button
+              isDisabled={
+                !hasChanges() ||
+                savePending() ||
+                (props.additionalActions?.isDirty() &&
+                  !props.additionalActions.canSave())
+              }
+              size="sm"
+              onPress={save}
+            >
+              {savePending()
+                ? t`Saving…`
+                : (props.saveLabel ?? t`Save permissions`)}
+            </Button>
+          </ActionRow>
+        </StickyPanel>
+      </Show>
     </div>
   );
 }

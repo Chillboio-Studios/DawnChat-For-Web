@@ -1,8 +1,8 @@
-import { onCleanup, onMount, Show } from "solid-js";
+import { createMemo, For, onCleanup, onMount, Show } from "solid-js";
 
 import { Trans, useLingui } from "@lingui/solid/macro";
 import { useMutation } from "@tanstack/solid-query";
-import { Server } from "stoat.js";
+import { Server, ServerRole } from "stoat.js";
 import { styled } from "styled-system/jsx";
 
 import { useClient } from "@revolt/client";
@@ -52,6 +52,103 @@ export function ServerRoleOverview(props: { context: Server }) {
     });
   }
 
+  const lockedRoles = createMemo(() =>
+    props.context.orderedRoles.filter((role) => !role.canManageRole()),
+  );
+
+  const movableRoles = createMemo(() =>
+    props.context.orderedRoles.filter((role) => role.canManageRole()),
+  );
+
+  function reorder(ids: string[]) {
+    change.mutate([...lockedRoles().map((role) => role.id), ...ids]);
+  }
+
+  /**
+   * Row for a single role
+   */
+  function RoleRow(rowProps: {
+    role: ServerRole;
+    handle?: ReturnType<typeof createDragHandle>;
+  }) {
+    const locked = () => !rowProps.handle;
+
+    const row = (
+      <ItemContainer locked={locked()}>
+        <Show
+          when={rowProps.handle}
+          fallback={
+            <LockIcon aria-label={t`Locked role`}>
+              <Symbol size={20}>lock</Symbol>
+            </LockIcon>
+          }
+        >
+          <MdDragIndicator
+            fill="var(--md-sys-color-on-surface)"
+            {...rowProps.handle}
+          />
+        </Show>
+
+        <CategoryButton
+          icon={
+            <RoleIcon
+              style={{
+                background: rowProps.role.colour || "transparent",
+                border: rowProps.role.colour
+                  ? undefined
+                  : "2px dashed var(--md-sys-color-on-surface-variant)",
+              }}
+            />
+          }
+          iconBackground={!!rowProps.role.colour}
+          action={[
+            // This ends up as a button inside CategoryButton's <a>, which
+            // isn't ideal markup; stopPropagation below keeps the row click out
+            <Show when={props.context.canPreviewRole(rowProps.role.id)}>
+              <Tooltip content={t`View server as role`} placement="top">
+                <ViewAsAction
+                  type="button"
+                  aria-label={t`View server as role`}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    client().setViewAs(props.context.id, [rowProps.role.id]);
+                    closeAll();
+                  }}
+                >
+                  <Symbol size={20}>visibility</Symbol>
+                </ViewAsAction>
+              </Tooltip>
+            </Show>,
+            "chevron",
+          ]}
+          onClick={() => navigate(`roles/${rowProps.role.id}`)}
+        >
+          <Row>
+            {rowProps.role.name}{" "}
+            <Show when={rowProps.role.icon}>
+              <Avatar
+                shape="rounded-square"
+                src={rowProps.role.icon!.previewUrl}
+                size={24}
+              />
+            </Show>
+          </Row>
+        </CategoryButton>
+      </ItemContainer>
+    );
+
+    return (
+      <Show when={locked()} fallback={row}>
+        <Tooltip
+          content={t`You can't move or edit roles at or above your highest role, but you can view them.`}
+          placement="top"
+        >
+          {row}
+        </Tooltip>
+      </Show>
+    );
+  }
+
   let unregisterAction: (() => void) | undefined;
 
   onMount(() => {
@@ -82,69 +179,16 @@ export function ServerRoleOverview(props: { context: Server }) {
             _tablet: { paddingBlockEnd: "80px" },
           })}
         >
-          <Draggable
-            dragHandles
-            items={props.context.orderedRoles}
-            onChange={change.mutate}
-          >
+          <For each={lockedRoles()}>{(role) => <RoleRow role={role} />}</For>
+          <Draggable dragHandles items={movableRoles()} onChange={reorder}>
             {(entry) => (
-              <ItemContainer>
-                <MdDragIndicator
-                  fill="var(--md-sys-color-on-surface)"
-                  {...createDragHandle(
-                    entry.dragDisabled,
-                    entry.setDragDisabled,
-                  )}
-                />
-
-                <CategoryButton
-                  icon={
-                    <RoleIcon
-                      style={{
-                        background: entry.item.colour || "transparent",
-                        border: entry.item.colour
-                          ? undefined
-                          : "2px dashed var(--md-sys-color-on-surface-variant)",
-                      }}
-                    />
-                  }
-                  iconBackground={!!entry.item.colour}
-                  action={[
-                    // This ends up as a button inside CategoryButton's <a>, which
-                    // isn't ideal markup; stopPropagation below keeps the row click out
-                    <Show when={props.context.canPreviewRole(entry.item.id)}>
-                      <Tooltip content={t`View server as role`} placement="top">
-                        <ViewAsAction
-                          type="button"
-                          aria-label={t`View server as role`}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            client().setViewAs(props.context.id, [
-                              entry.item.id,
-                            ]);
-                            closeAll();
-                          }}
-                        >
-                          <Symbol size={20}>visibility</Symbol>
-                        </ViewAsAction>
-                      </Tooltip>
-                    </Show>,
-                    "chevron",
-                  ]}
-                  onClick={() => navigate(`roles/${entry.item.id}`)}
-                >
-                  <Row>
-                    {entry.item.name}{" "}
-                    <Show when={entry.item.icon}>
-                      <Avatar
-                        shape="rounded-square"
-                        src={entry.item.icon!.previewUrl}
-                        size={24}
-                      />
-                    </Show>
-                  </Row>
-                </CategoryButton>
-              </ItemContainer>
+              <RoleRow
+                role={entry.item}
+                handle={createDragHandle(
+                  entry.dragDisabled,
+                  entry.setDragDisabled,
+                )}
+              />
             )}
           </Draggable>
           <ItemContainer>
@@ -203,6 +247,23 @@ const ItemContainer = styled("div", {
     "& > :nth-child(2)": {
       flexGrow: 1,
     },
+  },
+  variants: {
+    locked: {
+      true: {
+        opacity: 0.5,
+      },
+    },
+  },
+});
+
+const LockIcon = styled("span", {
+  base: {
+    display: "flex",
+    width: "24px",
+    flexShrink: 0,
+    justifyContent: "center",
+    color: "var(--md-sys-color-on-surface-variant)",
   },
 });
 

@@ -47,6 +47,7 @@ export { CircularProgress } from "./LoadingProgress";
 export { LoadingScreen } from "./LoadingScreen";
 export { MenuItem } from "./Menu";
 export { MenuButton } from "./MenuButton";
+export { Notice } from "./Notice";
 export { Radio2 } from "./Radio";
 export { Ripple } from "./Ripple";
 export { Slider } from "./Slider";
