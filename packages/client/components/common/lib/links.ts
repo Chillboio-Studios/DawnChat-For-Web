@@ -51,16 +51,20 @@ export const DAWNCHAT_SPAM_SUPPORT_URL =
   "https://support.stoat.chat/kb/safety/blocked-for-spam";
 
 
-export const DAWNCHAT_TERMS_URL = "https://www.chillboiostudios.com/terms";
+export const DAWNCHAT_TERMS_URL =
+  "https://legal.chillboiostudios.com/terms/dawnchat/";
 
 
-export const DAWNCHAT_PRIVACY_URL = "https://www.chillboiostudios.com/terms";
+export const DAWNCHAT_PRIVACY_URL =
+  "https://legal.chillboiostudios.com/privacy/dawnchat/";
 
 
-export const DAWNCHAT_SIGNUP_PRIVACY_URL = "https://www.chillboiostudios.com/terms";
+export const DAWNCHAT_SIGNUP_PRIVACY_URL =
+  "https://legal.chillboiostudios.com/privacy/dawnchat/";
 
 
-export const DAWNCHAT_ACCEPTABLE_USE_URL = "https://www.chillboiostudios.com/terms";
+export const DAWNCHAT_ACCEPTABLE_USE_URL =
+  "https://legal.chillboiostudios.com/guidelines/dawnchat/";
 
 
 export const DAWNCHAT_DEVELOPERS_URL = "https://developers.stoat.chat";
